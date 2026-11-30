@@ -522,9 +522,10 @@ export class CorporateEmployeesService {
 
     const existing = await this.employees.findOne({
       where: { companyId: company.id, userId: user.id },
+      relations: ['user'],
     });
     if (existing) {
-      throw new ConflictException('Colaborador já cadastrado nesta empresa.');
+      return this.reconcileExistingEmployeeLink(company, existing, user);
     }
 
     const employee = await this.employees.save(
@@ -539,6 +540,25 @@ export class CorporateEmployeesService {
 
     employee.user = user;
     return this.toDto(employee);
+  }
+
+  /**
+   * Colaborador já vinculado à empresa (ex.: reimportação / novo convite): atualiza dados do usuário
+   * e reabre o vínculo se estiver inativo — sem duplicar cadastro em acaf_users.
+   */
+  private async reconcileExistingEmployeeLink(
+    _company: Company,
+    existing: CompanyEmployee,
+    user: User,
+  ): Promise<EmployeeDto> {
+    existing.user = user;
+    if (existing.status === 'inactive') {
+      existing.status = 'pending';
+      existing.invitedAt = null;
+      existing.activatedAt = null;
+    }
+    const saved = await this.employees.save(existing);
+    return this.toDto(saved);
   }
 
   /**
@@ -569,19 +589,28 @@ export class CorporateEmployeesService {
 
     if (unique.size === 1) {
       const user = [...unique.values()][0]!;
-      if (user.cpf && cpfDigits && user.cpf !== cpfDigits) {
-        throw new ConflictException(
-          'Este cadastro já existe com outro CPF. Confira os dados do colaborador.',
-        );
-      }
-      if (user.mobilePhone && user.mobilePhone !== mobilePhone) {
-        throw new ConflictException(
-          'Este cadastro já existe com outro celular. Confira os dados do colaborador.',
-        );
-      }
       if (name) user.name = name;
-      if (cpfDigits && !user.cpf) user.cpf = cpfDigits;
-      if (!user.mobilePhone) user.mobilePhone = mobilePhone;
+
+      if (email && email !== user.email) {
+        const byEmailOther = await this.users.findOne({ where: { email } });
+        if (byEmailOther && byEmailOther.id !== user.id) {
+          throw new ConflictException('Já existe um usuário com este e-mail.');
+        }
+        user.email = email;
+      }
+
+      if (mobilePhone && mobilePhone !== user.mobilePhone) {
+        const byPhoneOther = await this.users.findOne({ where: { mobilePhone } });
+        if (byPhoneOther && byPhoneOther.id !== user.id) {
+          throw new ConflictException('Já existe um usuário com este celular.');
+        }
+        user.mobilePhone = mobilePhone;
+      }
+
+      if (cpfDigits !== null) {
+        await this.applyUserCpfUpdate(user, cpfDigits);
+      }
+
       try {
         return await this.users.save(user);
       } catch (error) {
@@ -905,6 +934,10 @@ export class CorporateEmployeesService {
     return this.sendInviteEmail(company, employeeId);
   }
 
+  /**
+   * Remove apenas o vínculo empresa ↔ usuário (linha em acaf_company_employees e convites legados).
+   * O cadastro em acaf_users (CPF, e-mail, etc.) permanece para reaproveitamento no próximo onboarding.
+   */
   async removeEmployee(companyId: string, employeeId: string): Promise<void> {
     const row = await this.getEmployeeOrThrow(companyId, employeeId);
     await this.invites.delete({ employeeId: row.id });

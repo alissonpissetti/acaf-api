@@ -16,6 +16,9 @@ import { JobPosition } from '../access-control/job-position.entity';
 import { UserGroup } from '../access-control/user-group.entity';
 import { UnitPartnerAccess } from '../platform-users/unit-partner-access.entity';
 import { connectFallbackMemberEmail } from '../asaas/connect-checkout-identity';
+import { CompanyAccess } from '../corporate/company-access.entity';
+import { Company } from '../corporate/company.entity';
+import { loadStore } from '../partner/store';
 import { purgeHolderFromPartnerStore } from '../partner/purgeHolderFromStore';
 import { PermissionsService } from '../access-control/access-control.service';
 import { AssociationsService } from '../associations/associations.service';
@@ -24,6 +27,7 @@ import { Association } from '../associations/association.entity';
 import { User, UserRole, userHasRole } from './user.entity';
 import {
   formatCpf,
+  formatCnpj,
   formatMobilePhone,
   isValidCpf,
   isValidMobilePhone,
@@ -51,6 +55,25 @@ export type SafeUser = {
   active: boolean;
   createdAt: Date;
   updatedAt: Date;
+};
+
+export type UserAccessContext = {
+  roles: UserRole[];
+  roleLabels: string[];
+  permissionKeys: string[];
+  userGroup: { id: string; name: string } | null;
+  association: { id: string; name: string; slug: string } | null;
+  partnerNetworks: Array<{
+    networkId: string;
+    networkName: string;
+    units: Array<{ unitId: string; unitName: string }>;
+  }>;
+  companies: Array<{
+    companyId: string;
+    name: string;
+    status: string;
+    cnpj: string | null;
+  }>;
 };
 
 function mergeRoles(existing: UserRole[] | undefined, next: UserRole[]): UserRole[] {
@@ -93,6 +116,10 @@ export class UsersService implements OnModuleInit {
     private readonly partnerAccess: Repository<UnitPartnerAccess>,
     @InjectRepository(Association)
     private readonly associations: Repository<Association>,
+    @InjectRepository(CompanyAccess)
+    private readonly companyAccess: Repository<CompanyAccess>,
+    @InjectRepository(Company)
+    private readonly companies: Repository<Company>,
     private readonly config: ConfigService,
     private readonly storage: NextcloudService,
     private readonly permissionsService: PermissionsService,
@@ -605,6 +632,48 @@ export class UsersService implements OnModuleInit {
     return user.id;
   }
 
+  /** Atualiza perfil e senha no fluxo de convite do portal corporativo (usuário já existente). */
+  async updateForCorporateInvite(
+    userId: string,
+    input: {
+      name: string;
+      cpf: string;
+      mobilePhone: string;
+      password: string;
+    },
+  ): Promise<SafeUser> {
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+
+    if (input.password.length < 6) {
+      throw new BadRequestException('Informe uma senha com ao menos 6 caracteres.');
+    }
+
+    const cpf = normalizeCpf(input.cpf);
+    if (!isValidCpf(cpf)) {
+      throw new BadRequestException('CPF inválido.');
+    }
+
+    const person = this.resolvePersonFields(
+      { cpf: input.cpf, mobilePhone: input.mobilePhone },
+      true,
+    );
+
+    user.name = input.name.trim();
+    user.cpf = person.cpf ?? cpf;
+    user.mobilePhone = person.mobilePhone ?? null;
+    user.passwordHash = await bcrypt.hash(input.password, 10);
+    user.roles = mergeRoles(normalizeRoles(user.roles), [UserRole.CORPORATE]);
+    user.active = true;
+
+    await this.assertUniquePersonFields(user.cpf ?? undefined, user.mobilePhone ?? undefined, userId);
+
+    const saved = await this.users.save(user);
+    return this.toSafeUserDetailed(saved);
+  }
+
   /** Atualiza perfil e senha no fluxo de convite do portal parceiro (usuário já existente). */
   async updateForPartnerInvite(
     userId: string,
@@ -818,6 +887,70 @@ export class UsersService implements OnModuleInit {
     user.avatarStoragePath = null;
     await this.users.save(user);
     return this.toSafeUserDetailed(user);
+  }
+
+  async getAccessContext(userId: string): Promise<UserAccessContext> {
+    const user = await this.users.findOne({ where: { id: userId } });
+    if (!user) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+
+    const safe = await this.toSafeUserDetailed(user);
+    const permissionKeys = await this.permissionsService.getUserPermissionKeys(userId);
+
+    const accessRows = await this.partnerAccess.find({ where: { userId } });
+    const store = loadStore();
+    const byNetwork = new Map<
+      string,
+      { networkId: string; networkName: string; units: Array<{ unitId: string; unitName: string }> }
+    >();
+
+    for (const row of accessRows) {
+      const unit = store.units.find((u) => u.id === row.unitId);
+      const networkId = unit?.networkId ?? 'desconhecido';
+      const network = store.networks.find((n) => n.id === networkId);
+      const networkName = network?.name ?? 'Rede não encontrada';
+      const entry = byNetwork.get(networkId) ?? { networkId, networkName, units: [] };
+      entry.units.push({
+        unitId: row.unitId,
+        unitName: unit?.unitName?.trim() || unit?.neighborhood?.trim() || row.unitId,
+      });
+      byNetwork.set(networkId, entry);
+    }
+
+    const companyRows = await this.companyAccess.find({
+      where: { userId },
+      relations: ['company'],
+      order: { createdAt: 'ASC' },
+    });
+
+    return {
+      roles: safe.roles,
+      roleLabels: safe.roleLabels,
+      permissionKeys: [...permissionKeys].sort((a, b) => a.localeCompare(b, 'pt-BR')),
+      userGroup:
+        safe.userGroupId && safe.userGroupName
+          ? { id: safe.userGroupId, name: safe.userGroupName }
+          : null,
+      association:
+        safe.associationId && safe.associationName && safe.associationSlug
+          ? { id: safe.associationId, name: safe.associationName, slug: safe.associationSlug }
+          : null,
+      partnerNetworks: [...byNetwork.values()].sort((a, b) =>
+        a.networkName.localeCompare(b.networkName, 'pt-BR'),
+      ),
+      companies: companyRows
+        .filter((row) => row.company)
+        .map((row) => {
+          const company = row.company;
+          return {
+            companyId: company.id,
+            name: company.tradeName?.trim() || company.legalName,
+            status: company.status,
+            cnpj: company.cnpj ? formatCnpj(company.cnpj) : null,
+          };
+        }),
+    };
   }
 
   async remove(id: string, currentUserId?: string): Promise<{ ok: true }> {

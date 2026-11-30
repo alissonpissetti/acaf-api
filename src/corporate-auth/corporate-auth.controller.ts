@@ -57,6 +57,7 @@ export class CorporateAuthController {
       cpf: string;
       mobilePhone: string;
       password: string;
+      confirmUpdateExisting?: boolean;
     },
   ) {
     return this.managerOnboarding.completeInvite(token, body);

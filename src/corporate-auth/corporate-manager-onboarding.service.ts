@@ -23,7 +23,7 @@ import { CorporateAccessService } from '../corporate/corporate-access.service';
 import { CorporateEmployeesService } from '../corporate/corporate-employees.service';
 import { Company } from '../corporate/company.entity';
 import { formatCnpj, isValidCnpj, isValidCpf, isValidMobilePhone, normalizeCnpj, normalizeCpf, normalizeMobilePhone } from '../users/person.utils';
-import { UserRole } from '../users/user.entity';
+import { UserRole, userHasRole } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { CorporateManagerOnboardingCnpjChallenge } from './corporate-manager-onboarding-cnpj-challenge.entity';
 import { CorporateManagerOnboardingInvite } from './corporate-manager-onboarding-invite.entity';
@@ -45,6 +45,10 @@ const CNPJ_NOT_FOUND_MESSAGE =
 const CNPJ_ALREADY_CONFIGURED_MESSAGE =
   'O acesso desta empresa já está configurado. Entre no portal com e-mail e senha ou peça ajuda ao time Movly.';
 const CNPJ_CODE_INVALID_MESSAGE = 'Código inválido ou expirado.';
+
+export const CORPORATE_ONBOARDING_EMAIL_EXISTS_CODE = 'CORPORATE_ONBOARDING_EMAIL_EXISTS';
+export const CORPORATE_ONBOARDING_PHONE_EXISTS_CODE = 'CORPORATE_ONBOARDING_PHONE_EXISTS';
+export const CORPORATE_ONBOARDING_CPF_EXISTS_CODE = 'CORPORATE_ONBOARDING_CPF_EXISTS';
 
 export type CorporateOnboardingRecoveryChannel = 'email' | 'sms';
 
@@ -299,6 +303,7 @@ export class CorporateManagerOnboardingService {
       cpf: string;
       mobilePhone: string;
       password: string;
+      confirmUpdateExisting?: boolean;
     },
   ): Promise<{ ok: true; message: string }> {
     const row = await this.findValidInvite(token);
@@ -311,11 +316,6 @@ export class CorporateManagerOnboardingService {
     }
 
     const email = body.email.trim().toLowerCase();
-    const existing = await this.users.findByEmail(email);
-    if (existing) {
-      throw new ConflictException('E-mail já cadastrado. Faça login ou recupere a senha.');
-    }
-
     const cnpj = company.cnpj ? normalizeCnpj(company.cnpj) : '';
     if (cnpj && !isValidCnpj(cnpj)) {
       throw new BadRequestException('CNPJ da empresa inválido no cadastro. Fale com o time Movly.');
@@ -329,6 +329,64 @@ export class CorporateManagerOnboardingService {
       throw new BadRequestException('Informe um celular válido.');
     }
 
+    if (body.password.length < 6) {
+      throw new BadRequestException('Informe uma senha com ao menos 6 caracteres.');
+    }
+
+    const existing = await this.users.findByEmail(email);
+    if (existing) {
+      if (userHasRole(existing, UserRole.ADMIN)) {
+        throw new ConflictException('E-mail já cadastrado.');
+      }
+      if (!body.confirmUpdateExisting) {
+        throw new ConflictException({
+          message: 'E-mail já cadastrado.',
+          code: CORPORATE_ONBOARDING_EMAIL_EXISTS_CODE,
+        });
+      }
+
+      const personConflict = await this.users.findPersonFieldHolderIds(
+        body.cpf,
+        body.mobilePhone,
+        existing.id,
+      );
+      if (personConflict.phoneUserId || personConflict.cpfUserId) {
+        await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(
+          body.cpf,
+          body.mobilePhone,
+          existing.id,
+        );
+      }
+
+      await this.users.updateForCorporateInvite(existing.id, {
+        name: body.name,
+        cpf: body.cpf,
+        mobilePhone: body.mobilePhone,
+        password: body.password,
+      });
+
+      return this.finalizeCorporateManagerOnboarding(row, company, existing.id);
+    }
+
+    const personConflict = await this.users.findPersonFieldHolderIds(body.cpf, body.mobilePhone);
+
+    if (!body.confirmUpdateExisting) {
+      if (personConflict.phoneUserId) {
+        throw new ConflictException({
+          message: 'Celular já cadastrado.',
+          code: CORPORATE_ONBOARDING_PHONE_EXISTS_CODE,
+        });
+      }
+      if (personConflict.cpfUserId) {
+        throw new ConflictException({
+          message: 'CPF já cadastrado.',
+          code: CORPORATE_ONBOARDING_CPF_EXISTS_CODE,
+        });
+      }
+    } else {
+      await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(body.cpf, body.mobilePhone);
+    }
+
     const manager = await this.users.create({
       name: body.name.trim(),
       email,
@@ -338,25 +396,34 @@ export class CorporateManagerOnboardingService {
       roles: [UserRole.CORPORATE],
     });
 
-    await this.corporateAccess.linkUserToCompany(company.id, manager.id);
-    await this.corporateEmployees.linkManagerUserAsEmployee(company.id, manager.id);
+    return this.finalizeCorporateManagerOnboarding(row, company, manager.id);
+  }
+
+  private async finalizeCorporateManagerOnboarding(
+    row: CorporateManagerOnboardingInvite,
+    company: Company,
+    userId: string,
+  ): Promise<{ ok: true; message: string }> {
+    await this.corporateAccess.linkUserToCompany(company.id, userId);
+    await this.corporateEmployees.linkManagerUserAsEmployee(company.id, userId);
 
     row.usedAt = new Date();
-    row.usedByUserId = manager.id;
+    row.usedByUserId = userId;
     await this.invites.save(row);
 
     company.managerOnboardingInviteToken = null;
     company.managerOnboardingInviteExpiresAt = null;
     await this.companies.save(company);
 
-    this.logger.log(`Gestor ${manager.id} vinculado à empresa ${company.id} via onboarding.`);
+    const user = await this.users.findById(userId);
+    this.logger.log(`Gestor ${userId} vinculado à empresa ${company.id} via onboarding.`);
 
     const companyName = company.tradeName?.trim() || company.legalName;
     void this.onboardingNotifications.onCorporateOnboardingCompleted({
       companyId: company.id,
       companyName,
-      managerName: manager.name,
-      managerEmail: manager.email,
+      managerName: user?.name ?? 'Gestor',
+      managerEmail: user?.email ?? '',
     });
 
     return {

@@ -124,6 +124,7 @@ export class CorporateCompaniesService {
       throw new BadRequestException('Informe um telefone válido com DDD (11 dígitos).');
     }
 
+    // Admin/comercial: aprovada na criação; portal público (`signup`) permanece `pending`.
     const company = await this.companies.save(
       this.companies.create({
         legalName,
@@ -131,7 +132,7 @@ export class CorporateCompaniesService {
         cnpj,
         email,
         phone: phoneRaw || null,
-        status: 'pending',
+        status: 'active',
         commercialOwnerUserId: input.commercialOwnerUserId ?? null,
       }),
     );

@@ -2,6 +2,24 @@
   "version": 1,
   "entries": [
     {
+      "id": "ff06dd6b-a001-498e-89f0-e979f38cdd04",
+      "commitSha": "93658bba76c852e456d2ba756155a91a9c8bc1b4",
+      "repository": "api",
+      "source": "changelog",
+      "committedAt": "2026-11-27T14:23:33-03:00",
+      "title": "Sincroniza changelog com entradas do hook pós-commit.",
+      "summary": "Co-authored-by: Cursor <cursoragent@cursor.com>",
+      "category": "maintenance",
+      "areas": [
+        "api",
+        "plataforma"
+      ],
+      "highlights": [],
+      "author": "Alisson Pissetti",
+      "audience": "internal",
+      "published": true
+    },
+    {
       "id": "51a2cc80-c370-4119-8b9c-b540503914ba",
       "commitSha": "f8c6a135055298b62fb16aa6fd7071126701b6aa",
       "repository": "api",

@@ -1519,23 +1519,12 @@ export class AdminService {
     const employees = await this.corporateEmployees.listEmployees(id);
     const { receivableCount, payableCount } = await this.financeCountsForCompany(company);
     const invoiceCount = await this.companyInvoices.count({ where: { companyId: id } });
-    let deletion = this.buildCompanyDeletionMeta({
+    const deletion = this.buildCompanyDeletionMeta({
       employeeCount: employees.length,
       invoiceCount,
       receivableCount,
       payableCount,
     });
-    if (deletion.canDelete && employees.length > 0) {
-      try {
-        this.assertEmployeesHaveNoCheckIns(employees);
-      } catch (err) {
-        if (err instanceof BadRequestException) {
-          deletion = { canDelete: false, deleteBlockedReason: err.message };
-        } else {
-          throw err;
-        }
-      }
-    }
     const managerOnboardingInvite =
       managers.length === 0
         ? await this.corporateManagerOnboarding.describePersistedInvite(company)
@@ -1593,8 +1582,20 @@ export class AdminService {
     return this.corporateAccess.linkUserToCompany(companyId, userId);
   }
 
-  removeCompanyManager(companyId: string, userId: string) {
-    return this.corporateAccess.unlinkUserFromCompany(companyId, userId);
+  async removeCompanyManager(companyId: string, userId: string) {
+    const company = await this.corporateAccess.findCompanyById(companyId);
+    if (!company) {
+      throw new NotFoundException('Empresa não encontrada.');
+    }
+
+    const employees = await this.corporateEmployees.listEmployees(companyId);
+    const asEmployee = employees.find((row) => row.userId === userId);
+    if (asEmployee) {
+      await this.corporateEmployees.removeEmployee(companyId, asEmployee.id);
+    }
+
+    await this.corporateAccess.unlinkUserFromCompany(companyId, userId);
+    return { ok: true };
   }
 
   async deleteCompany(id: string) {
@@ -1615,7 +1616,6 @@ export class AdminService {
     if (!deletion.canDelete) {
       throw new BadRequestException(deletion.deleteBlockedReason ?? 'Não é possível excluir a empresa.');
     }
-    this.assertEmployeesHaveNoCheckIns(employees);
 
     await this.commercialLeads.update({ convertedCompanyId: id }, { convertedCompanyId: null });
     await this.corporateEmployees.removeAllForCompany(id);
@@ -1635,7 +1635,6 @@ export class AdminService {
       throw new NotFoundException('Colaborador não encontrado nesta empresa.');
     }
 
-    this.assertEmployeesHaveNoCheckIns([employee]);
     await this.corporateEmployees.removeEmployee(companyId, employeeId);
     return { ok: true };
   }
@@ -1833,8 +1832,8 @@ export class AdminService {
     if (parts.employeeCount > 0) {
       reasons.push(
         parts.employeeCount === 1
-          ? '1 colaborador cadastrado'
-          : `${parts.employeeCount} colaboradores cadastrados`,
+          ? '1 colaborador vinculado (desvincule na aba Colaboradores; gestores na aba Gestores)'
+          : `${parts.employeeCount} colaboradores vinculados (desvincule nas abas Colaboradores e Gestores)`,
       );
     }
     if (parts.invoiceCount > 0) {
@@ -1982,38 +1981,6 @@ export class AdminService {
     return map;
   }
 
-  private assertEmployeesHaveNoCheckIns(
-    employees: { name: string }[],
-  ): void {
-    const holderKeys = new Map<string, string>();
-    for (const employee of employees) {
-      const name = employee.name?.trim();
-      if (!name) continue;
-      holderKeys.set(normalizeHolderKey(name), name);
-    }
-    if (!holderKeys.size) return;
-
-    const store = loadStore();
-
-    for (const member of store.connectMembers ?? []) {
-      if (!holderKeys.has(member.holderKey)) continue;
-      if (member.primaryFirstCheckInAt || member.primaryCheckInsSinceFirst > 0) {
-        const employeeName = holderKeys.get(member.holderKey) ?? member.holderName;
-        throw new BadRequestException(
-          `Não é possível remover a empresa: o colaborador ${employeeName} possui check-in cadastrado.`,
-        );
-      }
-    }
-
-    for (const entry of store.checkInLog ?? []) {
-      const key = normalizeHolderKey(entry.holderName);
-      if (!holderKeys.has(key)) continue;
-      const employeeName = holderKeys.get(key) ?? entry.holderName;
-      throw new BadRequestException(
-        `Não é possível remover a empresa: o colaborador ${employeeName} possui check-in cadastrado.`,
-      );
-    }
-  }
 }
 
 function normalizeConnectPlans(plans: ConnectPlan[]): ConnectPlan[] {

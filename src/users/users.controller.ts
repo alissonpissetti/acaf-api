@@ -39,6 +39,11 @@ export class UsersController {
     return this.users.findAll();
   }
 
+  @Get(':id/access-context')
+  accessContext(@Param('id') id: string) {
+    return this.users.getAccessContext(id);
+  }
+
   @Get(':id/connect-billing-statement')
   async connectBillingStatement(@Param('id') id: string) {
     const entries = await this.connectCheckout.listBillingStatementForPlatformUser(id);
