@@ -35,6 +35,16 @@ export class CompanyInvoice {
   @Column({ type: 'varchar', length: 16, default: 'open' })
   status: CompanyInvoiceStatus;
 
+  /** Link público de pagamento (portal corporativo — acaf-corporate). */
+  @Column({ name: 'checkout_token', type: 'varchar', length: 64, nullable: true, unique: true })
+  checkoutToken: string | null;
+
+  @Column({ name: 'asaas_payment_id', type: 'varchar', length: 64, nullable: true })
+  asaasPaymentId: string | null;
+
+  @Column({ name: 'paid_at', type: 'datetime', nullable: true })
+  paidAt: Date | null;
+
   @ManyToOne(() => Company, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'company_id' })
   company: Company;

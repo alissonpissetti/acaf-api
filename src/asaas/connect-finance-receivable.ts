@@ -5,13 +5,15 @@ import { asaasPaymentPending, asaasPaymentSucceeded } from './asaas.client';
 export const CONNECT_RECEIVABLE_CATEGORY_SUBSCRIPTION = 'connect_subscription';
 export const CONNECT_RECEIVABLE_CATEGORY_UPGRADE = 'connect_plan_upgrade';
 export const CONNECT_RECEIVABLE_CATEGORY_DOWNGRADE = 'connect_plan_downgrade';
+export const CONNECT_RECEIVABLE_CATEGORY_CORPORATE_INVOICE = 'corporate_benefit_invoice';
 
 export const CONNECT_PAYABLE_CATEGORY_GATEWAY_FEE = 'connect_gateway_fee';
 
 export type ConnectReceivableCategory =
   | typeof CONNECT_RECEIVABLE_CATEGORY_SUBSCRIPTION
   | typeof CONNECT_RECEIVABLE_CATEGORY_UPGRADE
-  | typeof CONNECT_RECEIVABLE_CATEGORY_DOWNGRADE;
+  | typeof CONNECT_RECEIVABLE_CATEGORY_DOWNGRADE
+  | typeof CONNECT_RECEIVABLE_CATEGORY_CORPORATE_INVOICE;
 
 export type AsaasReceivableStatusFields = {
   status: CashEntryStatus;

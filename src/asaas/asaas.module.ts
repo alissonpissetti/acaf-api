@@ -10,6 +10,8 @@ import { AccountReceivable } from '../finance/account-receivable.entity';
 import { CostCenter } from '../finance/cost-center.entity';
 import { User } from '../users/user.entity';
 import { Company } from '../corporate/company.entity';
+import { CompanyInvoice } from '../corporate/company-invoice.entity';
+import { CorporateInvoiceFinanceSyncService } from './corporate-invoice-finance-sync.service';
 import { ConnectCheckoutService } from './connect-checkout.service';
 import { ConnectPlanChangeService } from './connect-plan-change.service';
 import { ConnectPaymentMethodService } from './connect-payment-method.service';
@@ -19,16 +21,29 @@ import { ConnectFinanceSyncService } from './connect-finance-sync.service';
 import { AsaasInboundService } from './asaas-inbound.service';
 import { AsaasWebhookController } from './asaas-webhook.controller';
 import { ConnectFinanceAdminController } from './connect-finance-admin.controller';
+import { CorporateInvoiceFinanceAdminController } from './corporate-invoice-finance-admin.controller';
 import { ConnectTransactionBackfillService } from './connect-transaction-backfill.service';
 
 @Module({
   imports: [
     AccessControlModule,
-    TypeOrmModule.forFeature([AccountReceivable, AccountPayable, CostCenter, AccountPlan, User, Company]),
+    TypeOrmModule.forFeature([
+      AccountReceivable,
+      AccountPayable,
+      CostCenter,
+      AccountPlan,
+      User,
+      Company,
+      CompanyInvoice,
+    ]),
     forwardRef(() => UsersModule),
     forwardRef(() => FinanceModule),
   ],
-  controllers: [AsaasWebhookController, ConnectFinanceAdminController],
+  controllers: [
+    AsaasWebhookController,
+    ConnectFinanceAdminController,
+    CorporateInvoiceFinanceAdminController,
+  ],
   providers: [
     AsaasClient,
     ConnectFinanceReceivableService,
@@ -39,6 +54,7 @@ import { ConnectTransactionBackfillService } from './connect-transaction-backfil
     ConnectPaymentMethodService,
     AsaasInboundService,
     ConnectTransactionBackfillService,
+    CorporateInvoiceFinanceSyncService,
   ],
   exports: [
     AsaasClient,
@@ -50,6 +66,7 @@ import { ConnectTransactionBackfillService } from './connect-transaction-backfil
     ConnectFinancePayableService,
     ConnectFinanceSyncService,
     ConnectTransactionBackfillService,
+    CorporateInvoiceFinanceSyncService,
   ],
 })
 export class AsaasModule {}

@@ -1189,16 +1189,60 @@ export class FinanceService {
     status?: CashEntryStatus;
     costCenterId?: string;
     category?: string;
+    dueFrom?: string;
+    dueTo?: string;
+    payerKind?: string;
+    payerRefId?: string;
+    platformUserId?: string;
   }) {
-    const rows = await this.receivables.find({
-      where: {
-        ...(filters?.status ? { status: filters.status } : {}),
-        ...(filters?.costCenterId ? { costCenterId: filters.costCenterId } : {}),
-        ...(filters?.category ? { category: filters.category } : {}),
-      },
-      relations: ['costCenter', 'accountPlan'],
-      order: { dueDate: 'DESC', createdAt: 'DESC' },
-    });
+    const qb = this.receivables
+      .createQueryBuilder('r')
+      .leftJoinAndSelect('r.costCenter', 'costCenter')
+      .leftJoinAndSelect('r.accountPlan', 'accountPlan')
+      .orderBy('r.due_date', 'DESC')
+      .addOrderBy('r.created_at', 'DESC');
+
+    if (filters?.costCenterId) {
+      qb.andWhere('r.cost_center_id = :costCenterId', { costCenterId: filters.costCenterId });
+    }
+    if (filters?.category) {
+      qb.andWhere('r.category = :category', { category: filters.category });
+    }
+    if (filters?.dueFrom) {
+      qb.andWhere('r.due_date >= :dueFrom', { dueFrom: filters.dueFrom });
+    }
+    if (filters?.dueTo) {
+      qb.andWhere('r.due_date <= :dueTo', { dueTo: filters.dueTo });
+    }
+
+    const payerKind = this.parsePayerKind(filters?.payerKind);
+    const payerRefId = filters?.payerRefId?.trim();
+    if (payerKind && payerRefId) {
+      qb.andWhere('r.payer_kind = :payerKind AND r.payer_ref_id = :payerRefId', {
+        payerKind,
+        payerRefId,
+      });
+    } else if (payerKind) {
+      qb.andWhere('r.payer_kind = :payerKind', { payerKind });
+    }
+
+    const platformUserId = filters?.platformUserId?.trim();
+    if (platformUserId) {
+      qb.andWhere('(r.platform_user_id = :platformUserId OR (r.payer_kind = :clientKind AND r.payer_ref_id = :platformUserId))', {
+        platformUserId,
+        clientKind: 'client',
+      });
+    }
+
+    let rows = await qb.getMany();
+
+    if (filters?.status) {
+      rows = rows.filter((row) => {
+        const effective = effectiveCashEntryStatus(row.status, row.dueDate, row.settledAt);
+        return effective === filters.status;
+      });
+    }
+
     return rows.map(mapReceivable);
   }
 

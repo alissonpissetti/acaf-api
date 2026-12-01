@@ -103,6 +103,18 @@ function unitName(store: ApiStore, unitId: string): string {
   return unit.unitName?.trim() || unit.neighborhood || unitId;
 }
 
+/** Rótulo para UI: nome da rede + unidade (ex.: "Academia X — Unidade Bairro Alto"). */
+export function unitDisplayLabel(store: ApiStore, unitId: string): string {
+  const unitLabel = unitName(store, unitId);
+  const unit = store.units.find((u) => u.id === unitId);
+  const network = unit?.networkId
+    ? store.networks.find((n) => n.id === unit.networkId)
+    : undefined;
+  const networkLabel = network?.name?.trim();
+  if (networkLabel) return `${networkLabel} — ${unitLabel}`;
+  return unitLabel;
+}
+
 function mergeStudentFields(acc: ClientAccumulator, student: GymStudent): void {
   const studentEmail = student.email?.trim();
   if (!acc.email && studentEmail && !isConnectSyntheticEmail(studentEmail)) {
@@ -351,7 +363,7 @@ export function getPartnerClientDetail(
     .map((e) => ({
       id: e.id,
       unitId: e.unitId,
-      unitName: unitName(store, e.unitId),
+      unitName: unitDisplayLabel(store, e.unitId),
       type: e.type,
       validatedAt: e.validatedAt,
       code: e.code,

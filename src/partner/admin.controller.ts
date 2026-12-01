@@ -456,6 +456,24 @@ export class AdminController {
     return this.admin.getCompanyMonthlyStatement(id, monthKey);
   }
 
+  @Get('companies/:id/monthly-statements/:monthKey/employees/:employeeId/check-ins')
+  getCompanyMonthlyStatementEmployeeCheckIns(
+    @Param('id') id: string,
+    @Param('monthKey') monthKey: string,
+    @Param('employeeId') employeeId: string,
+  ) {
+    return this.admin.getCompanyMonthlyStatementEmployeeCheckIns(id, monthKey, employeeId);
+  }
+
+  /** Gera ou reutiliza link público de pagamento no portal corporativo (acaf-corporate). */
+  @Post('companies/:id/monthly-statements/:monthKey/checkout-link')
+  createCompanyInvoiceCheckoutLink(
+    @Param('id') id: string,
+    @Param('monthKey') monthKey: string,
+  ) {
+    return this.admin.createCompanyInvoiceCheckoutLink(id, monthKey);
+  }
+
   /** Extrato de mensalidades (contas a receber vinculadas à empresa + faturas corporativas). */
   @Get('companies/:id/membership-fees')
   listCompanyMembershipFees(@Param('id') id: string) {

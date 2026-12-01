@@ -32,7 +32,7 @@ import { CompanyEmployee, type CompanyEmployeeStatus } from './company-employee.
 import { CompanyInvite } from './company-invite.entity';
 import { CompanyInvoice } from './company-invoice.entity';
 import { Company } from './company.entity';
-import { currentMonthKey } from './corporate-domain';
+import { currentMonthKey, getCorporateBenefitPerMonth } from './corporate-domain';
 import {
   buildCorporateOnboardingShare,
   type CorporateOnboardingShare,
@@ -50,6 +50,20 @@ export type EmployeeMonthlyUsageRow = {
   subscriptionPlanId?: ConnectPlanId;
   subscriptionPlanName?: string;
   relationship: string;
+  /** Entra no cálculo da fatura: ativo no RH com uso no app no mês (check-in ou diária). */
+  includedInMonthlyInvoice: boolean;
+  /** Valor do benefício por colaborador cobrado neste mês (0 se não entra na fatura). */
+  invoiceLineAmount: number;
+  /** Motivo de exclusão da fatura — `null` quando incluso. */
+  invoiceExclusionReason: string | null;
+};
+
+export type EmployeesUsageInvoiceBilling = {
+  unitAmount: number;
+  billedEmployeeCount: number;
+  invoiceTotalAmount: number;
+  invoiceStatus: 'open' | 'paid' | null;
+  invoiceGeneratedAt: string | null;
 };
 
 export type PlanUsageInMonth = {
@@ -63,6 +77,20 @@ export type PlanUsageInMonth = {
   sumDailyPassVisitDays: number;
 };
 
+export type EmployeeMonthCheckInDto = {
+  id: string;
+  validatedAt: string;
+  unitName: string;
+  type: string;
+};
+
+export type EmployeeMonthCheckInsResponse = {
+  employeeId: string;
+  name: string;
+  monthKey: string;
+  checkIns: EmployeeMonthCheckInDto[];
+};
+
 export type EmployeesUsageReport = {
   monthKey: string;
   company: { id: string; tradeName: string; legalName: string };
@@ -71,6 +99,7 @@ export type EmployeesUsageReport = {
     memberCheckInDaysInMonth: number;
     dailyPassVisitDaysInMonth: number;
   };
+  invoiceBilling: EmployeesUsageInvoiceBilling;
   rows: EmployeeMonthlyUsageRow[];
   byPlan: PlanUsageInMonth[];
 };
@@ -89,7 +118,7 @@ export type EmployeeDto = {
   /** Situação de cobrança no mês civil atual (fatura corporativa). */
   billing?: {
     monthKey: string;
-    /** Colaborador ativo entra no cálculo da fatura do mês (valor por ativo). */
+    /** Ativo com uso no app no mês civil atual. */
     includedInMonthlyInvoice: boolean;
     /** `null` se ainda não há fatura gerada para o mês. */
     invoiceStatus: 'open' | 'paid' | null;
@@ -153,6 +182,47 @@ export class CorporateEmployeesService {
     const domain = getDomain() as { connectPlans?: Array<{ id: string; name?: string }> };
     const plan = domain.connectPlans?.find((p) => p.id === planId);
     return plan?.name ?? planId;
+  }
+
+  private invoiceLineForEmployee(
+    status: CompanyEmployeeStatus,
+    unitAmount: number,
+    usage: { memberCheckInDaysInMonth: number; dailyPassVisitDaysInMonth: number },
+  ): Pick<EmployeeMonthlyUsageRow, 'includedInMonthlyInvoice' | 'invoiceLineAmount' | 'invoiceExclusionReason'> {
+    if (status !== 'active') {
+      return {
+        includedInMonthlyInvoice: false,
+        invoiceLineAmount: 0,
+        invoiceExclusionReason: this.invoiceExclusionReason(status),
+      };
+    }
+    const hasUsage =
+      usage.memberCheckInDaysInMonth > 0 || usage.dailyPassVisitDaysInMonth > 0;
+    if (!hasUsage) {
+      return {
+        includedInMonthlyInvoice: false,
+        invoiceLineAmount: 0,
+        invoiceExclusionReason: 'Sem uso no app neste mês — não entra na fatura',
+      };
+    }
+    return {
+      includedInMonthlyInvoice: true,
+      invoiceLineAmount: unitAmount,
+      invoiceExclusionReason: null,
+    };
+  }
+
+  private invoiceExclusionReason(status: CompanyEmployeeStatus): string {
+    switch (status) {
+      case 'inactive':
+        return 'Inativo no RH — não entra na fatura';
+      case 'pending':
+        return 'Cadastro pendente — não entra na fatura';
+      case 'invited':
+        return 'Convite enviado — aguardando ativação';
+      default:
+        return 'Status não elegível para cobrança';
+    }
   }
 
   private assertValidMonthKey(monthKey: string): void {
@@ -233,6 +303,7 @@ export class CorporateEmployeesService {
       }
     }
     let billingBase: { monthKey: string; invoiceStatus: 'open' | 'paid' | null } | null = null;
+    let includedByEmployeeId = new Map<string, boolean>();
     if (company) {
       const mk = currentMonthKey();
       const inv = await this.companyInvoices.findOne({
@@ -242,13 +313,17 @@ export class CorporateEmployeesService {
         monthKey: mk,
         invoiceStatus: inv?.status ?? null,
       };
+      const report = await this.getEmployeesUsageReport(company.id, mk);
+      includedByEmployeeId = new Map(
+        report.rows.map((r) => [r.employeeId, r.includedInMonthlyInvoice]),
+      );
     }
     return rows.map((r) => {
       const billing =
         billingBase != null
           ? {
               monthKey: billingBase.monthKey,
-              includedInMonthlyInvoice: r.status === 'active',
+              includedInMonthlyInvoice: includedByEmployeeId.get(r.id) ?? false,
               invoiceStatus: billingBase.invoiceStatus,
             }
           : undefined;
@@ -300,9 +375,18 @@ export class CorporateEmployeesService {
     if (!filtered.cpf && row.user.cpf) {
       filtered.cpf = formatCpf(row.user.cpf);
     }
+    const unitAmount = inv
+      ? Number(inv.unitAmount)
+      : getCorporateBenefitPerMonth(getDomain() as { corporateBenefitPerMonth?: number });
+    const connectDays = this.distinctVisitDaysInMonth(filtered.checkIns, mk, 'connect_member');
+    const dailyDays = this.distinctVisitDaysInMonth(filtered.checkIns, mk, 'daily_pass');
+    const line = this.invoiceLineForEmployee(row.status, unitAmount, {
+      memberCheckInDaysInMonth: connectDays,
+      dailyPassVisitDaysInMonth: dailyDays,
+    });
     const employee = this.toDto(row, undefined, {
       monthKey: mk,
-      includedInMonthlyInvoice: row.status === 'active',
+      includedInMonthlyInvoice: line.includedInMonthlyInvoice,
       invoiceStatus: inv?.status ?? null,
     });
 
@@ -317,12 +401,72 @@ export class CorporateEmployeesService {
     };
   }
 
+  async getEmployeeCheckInsForMonth(
+    companyId: string,
+    employeeId: string,
+    monthKey: string,
+  ): Promise<EmployeeMonthCheckInsResponse> {
+    const mk = monthKey.trim();
+    this.assertValidMonthKey(mk);
+
+    const row = await this.employees.findOne({
+      where: { id: employeeId, companyId },
+      relations: ['user'],
+    });
+    if (!row?.user) throw new NotFoundException('Colaborador não encontrado.');
+
+    const company = await this.companies.findOne({ where: { id: companyId } });
+    if (!company) throw new NotFoundException('Empresa não encontrada.');
+
+    const store = loadStore();
+    const unitIds = store.units.map((u) => u.id);
+    const linkedMember = this.resolveConnectMemberForEmployeeUser(row.user);
+    const holderKey = linkedMember?.holderKey ?? normalizeHolderKey(row.user.name);
+    const detail = getPartnerClientDetail(store, unitIds, holderKey, 'all');
+
+    if (!detail) {
+      return {
+        employeeId: row.id,
+        name: row.user.name.trim(),
+        monthKey: mk,
+        checkIns: [],
+      };
+    }
+
+    const filtered = this.filterUsageForCompany(company, detail);
+    const checkIns = (filtered.checkIns ?? [])
+    .filter((c) => c.validatedAt.startsWith(mk))
+    .sort((a, b) => b.validatedAt.localeCompare(a.validatedAt))
+    .map((c) => ({
+      id: c.id,
+      validatedAt: c.validatedAt,
+      unitName: c.unitName,
+      type: c.type,
+    }));
+
+    return {
+      employeeId: row.id,
+      name: row.user.name.trim(),
+      monthKey: mk,
+      checkIns,
+    };
+  }
+
   async getEmployeesUsageReport(companyId: string, monthKey: string): Promise<EmployeesUsageReport> {
     const mk = monthKey.trim();
     this.assertValidMonthKey(mk);
 
     const company = await this.companies.findOne({ where: { id: companyId } });
     if (!company) throw new NotFoundException('Empresa não encontrada.');
+
+    const invoiceRow = await this.companyInvoices.findOne({
+      where: { companyId: company.id, monthKey: mk },
+    });
+    const unitAmount = invoiceRow
+      ? Number(invoiceRow.unitAmount)
+      : getCorporateBenefitPerMonth(getDomain() as { corporateBenefitPerMonth?: number });
+    const billedEmployeeCount = invoiceRow?.activeEmployees ?? 0;
+    const invoiceTotalAmount = invoiceRow ? Number(invoiceRow.totalAmount) : 0;
 
     const rows = await this.employees.find({
       where: { companyId },
@@ -377,6 +521,10 @@ export class CorporateEmployeesService {
           memberCheckInDaysInMonth: 0,
           dailyPassVisitDaysInMonth: 0,
           relationship: 'visitor',
+          ...this.invoiceLineForEmployee(row.status, unitAmount, {
+            memberCheckInDaysInMonth: 0,
+            dailyPassVisitDaysInMonth: 0,
+          }),
         });
         const none = ensurePlan(null, 'Sem plano');
         none.employeeCount += 1;
@@ -400,6 +548,10 @@ export class CorporateEmployeesService {
         subscriptionPlanId: planId,
         subscriptionPlanName: planName,
         relationship: this.relationshipFromFilteredCheckIns(filtered),
+        ...this.invoiceLineForEmployee(row.status, unitAmount, {
+          memberCheckInDaysInMonth: connectDays,
+          dailyPassVisitDaysInMonth: dailyDays,
+        }),
       });
 
       const p = ensurePlan(planId ?? null, planName);
@@ -429,6 +581,8 @@ export class CorporateEmployeesService {
       { memberCheckInDaysInMonth: 0, dailyPassVisitDaysInMonth: 0 },
     );
 
+    const includedCountFromRows = employeeRows.filter((r) => r.includedInMonthlyInvoice).length;
+
     return {
       monthKey: mk,
       company: {
@@ -441,9 +595,60 @@ export class CorporateEmployeesService {
         memberCheckInDaysInMonth: totals.memberCheckInDaysInMonth,
         dailyPassVisitDaysInMonth: totals.dailyPassVisitDaysInMonth,
       },
+      invoiceBilling: {
+        unitAmount,
+        billedEmployeeCount: invoiceRow ? billedEmployeeCount : includedCountFromRows,
+        invoiceTotalAmount: invoiceRow
+          ? invoiceTotalAmount
+          : Math.round(includedCountFromRows * unitAmount * 100) / 100,
+        invoiceStatus: invoiceRow?.status ?? null,
+        invoiceGeneratedAt: invoiceRow?.generatedAt.toISOString() ?? null,
+      },
       rows: employeeRows,
       byPlan,
     };
+  }
+
+  /** Linhas para extrato no checkout público — reusa o relatório e faz fallback aos ativos na fatura. */
+  async getUsageRowsForInvoiceCheckout(companyId: string, monthKey: string): Promise<EmployeeMonthlyUsageRow[]> {
+    const report = await this.getEmployeesUsageReport(companyId, monthKey);
+    if (report.rows.length > 0) {
+      return report.rows;
+    }
+
+    const company = await this.companies.findOne({ where: { id: companyId } });
+    if (!company) return [];
+
+    const invoiceRow = await this.companyInvoices.findOne({
+      where: { companyId: company.id, monthKey },
+    });
+    const unitAmount = invoiceRow
+      ? Number(invoiceRow.unitAmount)
+      : getCorporateBenefitPerMonth(getDomain() as { corporateBenefitPerMonth?: number });
+
+    const actives = await this.employees.find({
+      where: { companyId, status: 'active' },
+      relations: ['user'],
+      order: { createdAt: 'DESC' },
+    });
+
+    return actives
+      .filter((row) => row.user)
+      .map((row) => ({
+        employeeId: row.id,
+        name: row.user!.name.trim(),
+        email: row.user!.email?.trim() ?? '',
+        status: row.status,
+        memberCheckInDaysInMonth: 0,
+        dailyPassVisitDaysInMonth: 0,
+        subscriptionPlanId: undefined,
+        subscriptionPlanName: undefined,
+        relationship: 'visitor',
+        ...this.invoiceLineForEmployee(row.status, unitAmount, {
+          memberCheckInDaysInMonth: 0,
+          dailyPassVisitDaysInMonth: 0,
+        }),
+      }));
   }
 
   async countByStatus(companyId: string, status: CompanyEmployeeStatus): Promise<number> {

@@ -93,43 +93,66 @@ export class PayerMembershipFeeStatementService {
     });
   }
 
+  private emptyMonthGroup(monthKey: string): MembershipFeeMonthGroup {
+    return {
+      monthKey,
+      invoice: null,
+      receivables: [],
+      totalReceivableAmount: 0,
+      totalPaidAmount: 0,
+    };
+  }
+
+  private pushReceivableIntoMonth(
+    byMonth: Map<string, MembershipFeeMonthGroup>,
+    monthKey: string,
+    mapped: MembershipFeeReceivableRow,
+  ) {
+    const mk = monthKey.trim();
+    if (!mk) return;
+    const existing = byMonth.get(mk) ?? this.emptyMonthGroup(mk);
+    if (existing.receivables.some((r) => r.id === mapped.id)) return;
+    existing.receivables.push(mapped);
+    existing.totalReceivableAmount = Math.round((existing.totalReceivableAmount + mapped.amount) * 100) / 100;
+    if (mapped.status === CashEntryStatus.SETTLED) {
+      existing.totalPaidAmount = Math.round((existing.totalPaidAmount + mapped.amount) * 100) / 100;
+    }
+    byMonth.set(mk, existing);
+  }
+
   private buildMonthGroups(
     receivableRows: AccountReceivable[],
     invoices: CompanyInvoice[],
   ): MembershipFeeMonthGroup[] {
     const byMonth = new Map<string, MembershipFeeMonthGroup>();
+    const receivableByAsaas = new Map<string, AccountReceivable>();
+    for (const row of receivableRows) {
+      const pid = row.asaasPaymentId?.trim();
+      if (pid) receivableByAsaas.set(pid, row);
+    }
+    const linkedReceivableIds = new Set<string>();
 
     for (const inv of invoices) {
       const mk = inv.monthKey.trim();
       if (!mk) continue;
-      const existing = byMonth.get(mk) ?? {
-        monthKey: mk,
-        invoice: null,
-        receivables: [],
-        totalReceivableAmount: 0,
-        totalPaidAmount: 0,
-      };
+      const existing = byMonth.get(mk) ?? this.emptyMonthGroup(mk);
       existing.invoice = mapInvoiceRow(inv);
       byMonth.set(mk, existing);
+
+      const paymentId = inv.asaasPaymentId?.trim();
+      if (!paymentId) continue;
+      const linked = receivableByAsaas.get(paymentId);
+      if (!linked) continue;
+      const mapped = mapReceivableRow(linked);
+      this.pushReceivableIntoMonth(byMonth, mk, mapped);
+      linkedReceivableIds.add(linked.id);
     }
 
     for (const row of receivableRows) {
+      if (linkedReceivableIds.has(row.id)) continue;
       const mk = monthKeyFromDate(row.dueDate);
       if (!mk) continue;
-      const mapped = mapReceivableRow(row);
-      const existing = byMonth.get(mk) ?? {
-        monthKey: mk,
-        invoice: null,
-        receivables: [],
-        totalReceivableAmount: 0,
-        totalPaidAmount: 0,
-      };
-      existing.receivables.push(mapped);
-      existing.totalReceivableAmount = Math.round((existing.totalReceivableAmount + mapped.amount) * 100) / 100;
-      if (mapped.status === CashEntryStatus.SETTLED) {
-        existing.totalPaidAmount = Math.round((existing.totalPaidAmount + mapped.amount) * 100) / 100;
-      }
-      byMonth.set(mk, existing);
+      this.pushReceivableIntoMonth(byMonth, mk, mapReceivableRow(row));
     }
 
     return [...byMonth.values()].sort((a, b) => b.monthKey.localeCompare(a.monthKey));

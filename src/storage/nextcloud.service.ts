@@ -249,7 +249,7 @@ export class NextcloudService {
     }
 
     const publicUrl = await this.createPublicShareUrl(relativePath);
-    return { path: relativePath, publicUrl };
+    return { path: relativePath, publicUrl: this.directPublicFileUrl(publicUrl) };
   }
 
   async uploadSocialPostArt(
@@ -315,7 +315,7 @@ export class NextcloudService {
     }
 
     const publicUrl = await this.createPublicShareUrl(relativePath);
-    return { path: relativePath, publicUrl };
+    return { path: relativePath, publicUrl: this.directPublicFileUrl(publicUrl) };
   }
 
   async uploadMarketingLandingAsset(

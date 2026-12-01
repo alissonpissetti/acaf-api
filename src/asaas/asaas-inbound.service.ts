@@ -14,6 +14,10 @@ import {
   CONNECT_RECEIVABLE_CATEGORY_UPGRADE,
 } from './connect-finance-receivable';
 import { ConnectFinanceSyncService } from './connect-finance-sync.service';
+import {
+  CorporateInvoiceFinanceSyncService,
+  companyInvoiceIdFromAsaasExternalReference,
+} from './corporate-invoice-finance-sync.service';
 import type { AsaasPayment } from './asaas.types';
 import {
   parseConnectAsaasUserIdFromReference,
@@ -43,6 +47,7 @@ export class AsaasInboundService {
     private readonly config: ConfigService,
     private readonly asaas: AsaasClient,
     private readonly connectFinance: ConnectFinanceSyncService,
+    private readonly corporateInvoiceFinance: CorporateInvoiceFinanceSyncService,
   ) {}
 
   assertWebhookAuthorized(accessToken?: string): void {
@@ -80,6 +85,10 @@ export class AsaasInboundService {
   }
 
   async syncPaymentToReceivable(payment: AsaasPayment, webhookEvent?: string): Promise<boolean> {
+    if (companyInvoiceIdFromAsaasExternalReference(payment.externalReference)) {
+      return this.corporateInvoiceFinance.syncAsaasPayment(payment, webhookEvent);
+    }
+
     const context = this.resolveConnectContext(payment);
     if (!context) {
       return false;

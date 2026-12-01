@@ -5,8 +5,11 @@ import type {
   AsaasErrorBody,
   AsaasListResponse,
   AsaasPayment,
+  AsaasPixQrCode,
   AsaasSubscription,
 } from './asaas.types';
+
+export type AsaasBillingType = 'BOLETO' | 'CREDIT_CARD' | 'PIX' | 'UNDEFINED';
 
 const DEFAULT_TIMEOUT_MS = 25_000;
 const DEFAULT_SANDBOX_URL = 'https://api-sandbox.asaas.com/v3';
@@ -204,6 +207,85 @@ export class AsaasClient {
     return this.get<AsaasPayment>(`/payments/${encodeURIComponent(paymentId)}`);
   }
 
+  /** `null` quando o id não existe no ambiente Asaas atual (ex.: cobrança de produção com API sandbox). */
+  async getPaymentIfExists(paymentId: string): Promise<AsaasPayment | null> {
+    try {
+      return await this.getPayment(paymentId);
+    } catch (error) {
+      if (asaasGatewayNotFoundError(error)) return null;
+      throw error;
+    }
+  }
+
+  async createBillingPayment(input: {
+    customerId: string;
+    billingType: AsaasBillingType;
+    value: number;
+    dueDate?: string;
+    description: string;
+    externalReference?: string;
+  }): Promise<AsaasPayment> {
+    const dueDate = input.dueDate?.trim() || formatAsaasDate(new Date());
+    return this.post<AsaasPayment>('/payments', {
+      customer: input.customerId,
+      billingType: input.billingType,
+      value: input.value,
+      dueDate,
+      description: input.description,
+      externalReference: input.externalReference,
+    });
+  }
+
+  async createAndCaptureCreditCardPayment(input: {
+    customerId: string;
+    value: number;
+    description: string;
+    externalReference?: string;
+    creditCard?: AsaasCreditCardInput;
+    creditCardHolderInfo?: AsaasCreditCardHolderInfo;
+    creditCardToken?: string;
+    remoteIp: string;
+  }): Promise<AsaasPayment> {
+    const dueDate = formatAsaasDate(new Date());
+    const body: Record<string, unknown> = {
+      customer: input.customerId,
+      billingType: 'CREDIT_CARD',
+      value: input.value,
+      dueDate,
+      description: input.description,
+      externalReference: input.externalReference,
+      remoteIp: input.remoteIp.trim(),
+    };
+    const token = input.creditCardToken?.trim();
+    if (token) {
+      body.creditCardToken = token;
+    } else if (input.creditCard && input.creditCardHolderInfo) {
+      body.creditCard = input.creditCard;
+      body.creditCardHolderInfo = input.creditCardHolderInfo;
+    } else {
+      throw new Error('Informe creditCardToken ou creditCard.');
+    }
+    return this.post<AsaasPayment>('/payments', body, { timeoutMs: 65_000 });
+  }
+
+  async getPaymentIdentificationField(paymentId: string): Promise<{
+    identificationField?: string;
+    barCode?: string;
+    nossoNumero?: string;
+  }> {
+    return this.get(`/payments/${encodeURIComponent(paymentId)}/identificationField`);
+  }
+
+  async getPaymentPixQrCode(paymentId: string): Promise<AsaasPixQrCode> {
+    return this.get<AsaasPixQrCode>(`/payments/${encodeURIComponent(paymentId)}/pixQrCode`);
+  }
+
+  async deletePayment(paymentId: string): Promise<void> {
+    const id = paymentId?.trim();
+    if (!id) return;
+    await this.request<void>('DELETE', `${this.baseUrl}/payments/${encodeURIComponent(id)}`);
+  }
+
   private async get<T>(path: string, query?: Record<string, string>): Promise<T> {
     const url = new URL(`${this.baseUrl}${path}`);
     if (query) {
@@ -214,24 +296,35 @@ export class AsaasClient {
     return this.request<T>('GET', url.toString());
   }
 
-  private async post<T>(path: string, body: Record<string, unknown>): Promise<T> {
-    return this.request<T>('POST', `${this.baseUrl}${path}`, body);
+  private async post<T>(
+    path: string,
+    body: Record<string, unknown>,
+    options?: { timeoutMs?: number },
+  ): Promise<T> {
+    return this.request<T>('POST', `${this.baseUrl}${path}`, body, options);
   }
 
   private async put<T>(path: string, body: Record<string, unknown>): Promise<T> {
     return this.request<T>('PUT', `${this.baseUrl}${path}`, body);
   }
 
-  private async request<T>(method: string, url: string, body?: Record<string, unknown>): Promise<T> {
+  private async request<T>(
+    method: string,
+    url: string,
+    body?: Record<string, unknown>,
+    options?: { timeoutMs?: number },
+  ): Promise<T> {
     if (!this.apiKey) {
       throw new Error('ASAAS_API_KEY não configurada.');
     }
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+    const timeoutMs = options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const headers: Record<string, string> = {
         accept: 'application/json',
         access_token: this.apiKey,
+        'User-Agent': 'MovlyPlatform/1.0',
       };
       const init: RequestInit = { method, headers, signal: controller.signal };
       if (body != null) {
@@ -267,6 +360,20 @@ export class AsaasClient {
     }
     return `Falha no gateway de pagamento (HTTP ${status}).`;
   }
+}
+
+/** Cobrança inexistente no ambiente (404 do Asaas). */
+export function asaasGatewayNotFoundError(error: unknown): boolean {
+  if (!(error instanceof BadRequestException)) return false;
+  const res = error.getResponse();
+  const msg =
+    typeof res === 'string'
+      ? res
+      : res && typeof res === 'object' && 'message' in res
+        ? String((res as { message?: string | string[] }).message ?? '')
+        : error.message;
+  const text = (Array.isArray(msg) ? msg.join(' ') : msg).toLowerCase();
+  return text.includes('http 404') || text.includes('não encontrad') || text.includes('not found');
 }
 
 function formatAsaasDate(date: Date): string {

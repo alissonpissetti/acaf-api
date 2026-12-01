@@ -179,8 +179,22 @@ export class FinanceController {
     @Query('status') status?: CashEntryStatus,
     @Query('costCenterId') costCenterId?: string,
     @Query('category') category?: string,
+    @Query('dueFrom') dueFrom?: string,
+    @Query('dueTo') dueTo?: string,
+    @Query('payerKind') payerKind?: string,
+    @Query('payerRefId') payerRefId?: string,
+    @Query('platformUserId') platformUserId?: string,
   ) {
-    return this.finance.listReceivables({ status, costCenterId, category });
+    return this.finance.listReceivables({
+      status,
+      costCenterId,
+      category,
+      dueFrom,
+      dueTo,
+      payerKind,
+      payerRefId,
+      platformUserId,
+    });
   }
 
   @Post('receivables')

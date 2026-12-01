@@ -22,6 +22,7 @@ import { CompanyAccess } from './corporate/company-access.entity';
 import { CompanyEmployee } from './corporate/company-employee.entity';
 import { CompanyInvite } from './corporate/company-invite.entity';
 import { CompanyInvoice } from './corporate/company-invoice.entity';
+import { CompanyPaymentMethod } from './corporate/company-payment-method.entity';
 import { CorporateModule } from './corporate/corporate.module';
 import { AccessControlModule } from './access-control/access-control.module';
 import { FinanceModule } from './finance/finance.module';
@@ -128,6 +129,7 @@ import { SocialChannel } from './social-posts/social-channel.entity';
             CompanyEmployee,
             CompanyInvite,
             CompanyInvoice,
+            CompanyPaymentMethod,
             UnitSchedule,
             PartnerStore,
             NavModule,

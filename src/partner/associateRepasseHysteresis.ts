@@ -413,7 +413,8 @@ export type AssociateRepasseOverview = {
 
 export function getAssociateRepasseOverview(store: ApiStore, now = new Date()): AssociateRepasseOverview {
   const dateStr = formatDateYyyyMmDdInTimeZone(now, ASSOCIATE_REPASSE_TIMEZONE);
-  const liveDistinct = countAssociatePayingLives(store);
+  const monthKey = dateStr.slice(0, 7);
+  const liveDistinct = countAssociatePayingLives(store, monthKey);
   const payingLivesCount = resolveMonthlyPayingLivesCount(store, liveDistinct, dateStr);
   const inst = resolveAcafRepasseTier(payingLivesCount);
   const rows = normalizeAssociateRepasseSnapshots(store.associateRepasseSnapshots);
@@ -467,7 +468,7 @@ export function associateRepasseSnapshotsNeedRebuild(
   throughYmd: string,
 ): boolean {
   if (!throughYmd.startsWith(monthKey)) return false;
-  const live = countAssociatePayingLives(store);
+  const live = countAssociatePayingLives(store, monthKey);
   if (live <= 0) return false;
   const firstCheckIn = earliestPlanCheckInBrDateInMonth(store, monthKey);
   if (!firstCheckIn) return false;
@@ -547,7 +548,7 @@ export function syncAssociateRepasseState(store: ApiStore, now = new Date()): bo
     changed = rebuildAssociateRepasseSnapshotsForMonth(store, monthKey, dateStr, now.toISOString());
     rows = normalizeAssociateRepasseSnapshots(store.associateRepasseSnapshots);
   }
-  const liveDistinct = countAssociatePayingLives(store);
+  const liveDistinct = countAssociatePayingLives(store, monthKey);
   const payingLivesCount = resolveMonthlyPayingLivesCount(store, liveDistinct, dateStr);
 
   let snapshotChanged = false;
@@ -588,10 +589,11 @@ export function recordAssociateRepasseDailySnapshotIfNeeded(
   now = new Date(),
 ): boolean {
   const dateStr = formatDateYyyyMmDdInTimeZone(now, ASSOCIATE_REPASSE_TIMEZONE);
+  const monthKey = dateStr.slice(0, 7);
   const rows = normalizeAssociateRepasseSnapshots(store.associateRepasseSnapshots);
   if (rows.some((r) => r.date === dateStr)) return false;
 
-  const liveDistinct = countAssociatePayingLives(store);
+  const liveDistinct = countAssociatePayingLives(store, monthKey);
   const payingLivesCount = resolveMonthlyPayingLivesCount(store, liveDistinct, dateStr);
   const snap = buildDailySnapshot(payingLivesCount, dateStr);
   const merged = capAssociateRepasseSnapshots([...rows, snap]);

@@ -209,6 +209,9 @@ export class PartnerService {
   }
 
   getBootstrap(unitIds?: string[]) {
+    if (unitIds?.length) {
+      this.admin.ensureUnitHeroPhotos(unitIds);
+    }
     const store = scopedStore(unitIds);
     return {
       ...portalFeeFieldsFromStore(store),
@@ -1092,7 +1095,7 @@ export class PartnerService {
     const unit = this.unitsForCatalog(store).find((u) => u.id === unitId);
     if (!unit) throw new NotFoundException('Unidade não encontrada.');
     this.assertUnitVisibleInCatalog(unit, allowedNetworkIds);
-    const photoRef = unit.heroPhotoDataUrl;
+    const photoRef = unit.heroPhotoDataUrl?.trim() || unit.galleryPhotoDataUrls[0] || null;
     if (!photoRef) throw new NotFoundException('Foto não encontrada.');
     if (isRemotePhotoUrl(photoRef)) {
       res.redirect(photoRef);
@@ -1132,6 +1135,7 @@ export class PartnerService {
     includeDescription = false,
   ) {
     const { heroPhotoDataUrl, galleryPhotoDataUrls } = unit;
+    const effectiveHero = heroPhotoDataUrl?.trim() || galleryPhotoDataUrls[0]?.trim() || null;
     const scheduledModalities = getScheduledModalities(unit);
     const galleryPhotoUrls = galleryPhotoDataUrls
       .map((url, index) =>
@@ -1167,9 +1171,9 @@ export class PartnerService {
       latitude: unit.latitude,
       longitude: unit.longitude,
       scheduledModalities,
-      hasHeroPhoto: Boolean(heroPhotoDataUrl),
+      hasHeroPhoto: Boolean(effectiveHero),
       heroPhotoUrl: resolveCatalogPhotoUrl(
-        heroPhotoDataUrl,
+        effectiveHero,
         `/api/catalog/units/${unit.id}/hero`,
       ),
       galleryPhotoUrls,

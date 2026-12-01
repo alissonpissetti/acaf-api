@@ -33,9 +33,13 @@ export class SmsService {
   async sendPartnerAuthCode(input: {
     to: string;
     code: string;
-    purpose: 'login';
+    purpose: 'login' | 'password_reset';
   }): Promise<SendSmsResult> {
-    const message = `Movly Parceiro — use o código ${input.code} para acessar sua conta. Válido por 10 minutos.`;
+    const action =
+      input.purpose === 'password_reset'
+        ? 'redefinir sua senha no Portal do Parceiro'
+        : 'acessar sua conta';
+    const message = `Movly Parceiro — use o código ${input.code} para ${action}. Válido por 10 minutos.`;
     return this.dispatch(input.to, message, 'MOVLYPTR');
   }
 

@@ -1,4 +1,5 @@
 import {
+  buildPayingLivesMonthlyHistory,
   countAssociatePayingLives,
   countAssociatePayingLivesForUnits,
   countCheckInEventsThisMonth,
@@ -171,5 +172,64 @@ describe('countAssociatePayingLives', () => {
     } as ApiStore;
     expect(countAssociatePayingLivesForUnits(store, new Set([unitId]))).toBe(1);
     expect(countAssociatePayingLives(store)).toBe(2);
+  });
+});
+
+describe('buildPayingLivesMonthlyHistory', () => {
+  const unitId = 'un-assoc';
+  const base: Partial<ApiStore> = {
+    units: [associateUnit(unitId)],
+    connectMembers: [],
+    checkInLog: [],
+    pendingCheckIns: [],
+  };
+
+  it('separa novos e recorrentes por mês civil', () => {
+    const store = {
+      ...base,
+      checkInLog: [
+        {
+          id: 'ci-1',
+          unitId,
+          code: 'CHK-1',
+          type: 'connect_member',
+          holderName: 'Titular Novo',
+          validatedAt: brLocalToUtcIso('2026-03-10', 10, 0),
+        },
+        {
+          id: 'ci-2',
+          unitId,
+          code: 'CHK-2',
+          type: 'connect_member',
+          holderName: 'Titular Novo',
+          validatedAt: brLocalToUtcIso('2026-04-12', 10, 0),
+        },
+        {
+          id: 'ci-3',
+          unitId,
+          code: 'CHK-3',
+          type: 'connect_member',
+          holderName: 'Outro Titular',
+          validatedAt: brLocalToUtcIso('2026-04-15', 11, 0),
+        },
+      ],
+    } as ApiStore;
+
+    const history = buildPayingLivesMonthlyHistory(store);
+    const mar = history.find((r) => r.monthKey === '2026-03');
+    const apr = history.find((r) => r.monthKey === '2026-04');
+
+    expect(mar).toEqual({
+      monthKey: '2026-03',
+      newHolders: 1,
+      returningHolders: 0,
+      totalHolders: 1,
+    });
+    expect(apr).toEqual({
+      monthKey: '2026-04',
+      newHolders: 1,
+      returningHolders: 1,
+      totalHolders: 2,
+    });
   });
 });

@@ -19,6 +19,7 @@ import { CorporateAccessService } from '../corporate/corporate-access.service';
 import { CorporateCompaniesService } from '../corporate/corporate-companies.service';
 import { CorporateEmployeesService } from '../corporate/corporate-employees.service';
 import { CorporateMonthlyStatementsService } from '../corporate/corporate-monthly-statements.service';
+import { CorporateInvoiceCheckoutService } from '../corporate/corporate-invoice-checkout.service';
 import { PayerMembershipFeeStatementService } from '../finance/payer-membership-fee-statement.service';
 import type { Company, CompanyStatus } from '../corporate/company.entity';
 import { CompanyInvoice } from '../corporate/company-invoice.entity';
@@ -39,7 +40,12 @@ import type {
   NetworkSocialContacts,
 } from './types';
 import { emptyNetworkSocialContacts } from './types';
-import { diagnoseAssociatePayingLives } from './associatePayingLives';
+import {
+  buildPayingLivesMonthlyHistory,
+  countCheckInPayingHoldersThisMonth,
+  diagnoseAssociatePayingLives,
+  previousAssociatePayingLivesMonthPrefix,
+} from './associatePayingLives';
 import {
   formatOpenHoursSummary,
   normalizeWeeklySchedule,
@@ -59,12 +65,18 @@ import {
   DAYS_TO_REDUCE_REPASSE,
   MAX_NET_CHURN_PERCENT_MONTHLY,
   getAssociateRepasseOverview,
+  maxPayingLivesInCalendarMonth,
   normalizeAssociateRepasseSnapshots,
   syncAssociateRepasseState,
 } from './associateRepasseHysteresis';
 import { currentMonthLabelBr } from './payoutMonth';
 import { buildNewUnit, emptyMonthlyPayout } from './unitFactory';
-import { isRemotePhotoUrl } from './photoUrls';
+import {
+  ensureUnitHeroFromGallery,
+  isRemotePhotoUrl,
+  normalizeNextcloudPublicUrl,
+  withAdminUnitPhotos,
+} from './photoUrls';
 import { UnitCoordinatesService } from './unit-coordinates.service';
 import {
   ADMIN_MANUAL_ASSOCIATE_SOURCE,
@@ -131,6 +143,13 @@ function normalizeSocial(social?: Partial<NetworkSocialContacts>): NetworkSocial
   };
 }
 
+function withNormalizedNetworkLogo<T extends { logoUrl?: string | null }>(network: T): T {
+  return {
+    ...network,
+    logoUrl: normalizeNextcloudPublicUrl(network.logoUrl ?? null),
+  };
+}
+
 @Injectable()
 export class AdminService {
   constructor(
@@ -142,6 +161,7 @@ export class AdminService {
     private readonly corporateCompanies: CorporateCompaniesService,
     private readonly corporateEmployees: CorporateEmployeesService,
     private readonly corporateMonthlyStatements: CorporateMonthlyStatementsService,
+    private readonly corporateInvoiceCheckout: CorporateInvoiceCheckoutService,
     private readonly payerMembershipFees: PayerMembershipFeeStatementService,
     private readonly unitCoordinates: UnitCoordinatesService,
     @InjectRepository(CommercialLead)
@@ -162,13 +182,31 @@ export class AdminService {
     private readonly associations: AssociationsService,
   ) {}
 
+  /** Persiste capa a partir da 1ª foto da galeria quando a unidade não tem capa. */
+  ensureUnitHeroPhotos(unitIds: string[]): void {
+    if (!unitIds.length) return;
+    const idSet = new Set(unitIds);
+    updateStoreIf((s) => {
+      let changed = false;
+      for (const unit of s.units) {
+        if (!idSet.has(unit.id)) continue;
+        if (ensureUnitHeroFromGallery(unit)) changed = true;
+      }
+      return changed;
+    });
+  }
+
   /** Anexa nome/slug da entidade Association nas unidades com `acafAssociate.associationId`. */
   async enrichAdminUnits(units: GymUnit[]): Promise<GymUnit[]> {
+    this.ensureUnitHeroPhotos(units.map((u) => u.id));
     const associationIds = new Set(
       units.map((u) => u.acafAssociate?.associationId).filter((id): id is string => Boolean(id)),
     );
     if (!associationIds.size) {
-      return units.map((u) => ({ ...u, associateAssociation: undefined }));
+      return units.map((u) => ({
+        ...withAdminUnitPhotos(u),
+        associateAssociation: undefined,
+      }));
     }
     const rows = await this.associations.listAdmin();
     const byId = new Map(
@@ -179,7 +217,7 @@ export class AdminService {
     return units.map((unit) => {
       const id = unit.acafAssociate?.associationId;
       const associateAssociation = id ? byId.get(id) : undefined;
-      return { ...unit, associateAssociation };
+      return { ...withAdminUnitPhotos(unit), associateAssociation };
     });
   }
 
@@ -329,7 +367,7 @@ export class AdminService {
     return {
       id: network.id,
       name: network.name,
-      logoUrl: network.logoUrl ?? null,
+      logoUrl: normalizeNextcloudPublicUrl(network.logoUrl ?? null),
       social: network.social ?? emptyNetworkSocialContacts(),
       defaultConnectFeePercent: domain.connectFeePercent,
       defaultDailyFeePercent: domain.dailyFeePercent,
@@ -374,14 +412,28 @@ export class AdminService {
     const domain = getDomain() as ConnectDomain;
     const ar = getAssociateRepasseOverview(store, now);
     const instantaneousTier = resolveAcafRepasseTier(ar.payingLivesCount);
+    const baseDiagnostics = diagnoseAssociatePayingLives(store);
+    const prevMonth = previousAssociatePayingLivesMonthPrefix(baseDiagnostics.monthPrefix);
+    const snapRows = normalizeAssociateRepasseSnapshots(store.associateRepasseSnapshots);
+    const previousMonthPeakPayingLives = maxPayingLivesInCalendarMonth(snapRows, prevMonth);
     const payingDiagnostics = {
-      ...diagnoseAssociatePayingLives(store),
+      ...baseDiagnostics,
       count: ar.payingLivesCount,
+      previousMonthPrefix: prevMonth,
+      previousMonthPeakPayingLives,
+      previousMonthCheckInHolders: countCheckInPayingHoldersThisMonth(store, undefined, prevMonth),
     };
     const payingLivesSnapshots = normalizeAssociateRepasseSnapshots(store.associateRepasseSnapshots).map((s) => ({
       date: s.date,
       payingLivesCount: s.payingLivesCount,
     }));
+    const payingLivesMonthlyHistory = buildPayingLivesMonthlyHistory(store).map((row) => {
+      const snapshotPeak = maxPayingLivesInCalendarMonth(snapRows, row.monthKey);
+      return {
+        ...row,
+        snapshotPeak,
+      };
+    });
     const [corporateCompanies, corporateEmployees] = await Promise.all([
       this.corporateAccess.countCompaniesOverview(),
       this.corporateEmployees.countEmployeesOverview(),
@@ -396,6 +448,7 @@ export class AdminService {
       acafPayingLivesCount: ar.payingLivesCount,
       acafPayingLivesDiagnostics: payingDiagnostics,
       acafPayingLivesSnapshots: payingLivesSnapshots,
+      acafPayingLivesMonthlyHistory: payingLivesMonthlyHistory,
       acafRepassePercent: ar.effectiveRepassePercent,
       acafRepasseTierId: ar.effectiveTierId,
       acafInstantaneousRepassePercent: ar.instantaneousRepassePercent,
@@ -480,7 +533,7 @@ export class AdminService {
         const invitePending = pendingInviteNetworkIds.has(network.id);
         const emailMeta = onboardingEmailMeta.get(network.id);
         const partnerInviteLinks = await this.partnerOnboarding.listPersistedInviteLinksForNetwork(network);
-        return {
+        return withNormalizedNetworkLogo({
           ...withCount,
           primaryMemberCount: this.countPrimaryMembersForUnits(store, unitIds),
           partnerUserCount,
@@ -494,7 +547,7 @@ export class AdminService {
           onboardingInviteEmailSentToday: emailMeta?.onboardingInviteEmailSentToday ?? false,
           partnerInviteKind: hasPartnerUser ? 'team' : 'onboarding',
           partnerInviteLinks,
-        };
+        });
       }),
     );
   }
@@ -874,7 +927,8 @@ export class AdminService {
   }
 
   private findUnitInList(units: GymUnit[], unitId: string) {
-    return units.find((u) => u.id === unitId) ?? null;
+    const unit = units.find((u) => u.id === unitId) ?? null;
+    return unit ? withAdminUnitPhotos(unit) : null;
   }
 
   async uploadUnitHeroPhoto(unitId: string, file: Express.Multer.File) {
@@ -911,6 +965,7 @@ export class AdminService {
       const current = s.units.find((u) => u.id === unitId);
       if (!current) return;
       current.galleryPhotoDataUrls = [...current.galleryPhotoDataUrls, ...uploaded].slice(0, maxGallery);
+      ensureUnitHeroFromGallery(current);
     });
 
     return this.findUnitInList(this.listUnits(), unitId);
@@ -953,6 +1008,7 @@ export class AdminService {
       if (current.heroPhotoDataUrl === removedUrl) {
         current.heroPhotoDataUrl = null;
       }
+      ensureUnitHeroFromGallery(current);
     });
     return this.findUnitInList(this.listUnits(), unitId);
   }
@@ -1667,6 +1723,18 @@ export class AdminService {
 
   getCompanyMonthlyStatement(companyId: string, monthKey: string) {
     return this.corporateMonthlyStatements.getStatement(companyId, monthKey);
+  }
+
+  getCompanyMonthlyStatementEmployeeCheckIns(
+    companyId: string,
+    monthKey: string,
+    employeeId: string,
+  ) {
+    return this.corporateEmployees.getEmployeeCheckInsForMonth(companyId, employeeId, monthKey);
+  }
+
+  createCompanyInvoiceCheckoutLink(companyId: string, monthKey: string) {
+    return this.corporateInvoiceCheckout.createOrRefreshCheckoutLink(companyId, monthKey);
   }
 
   listCompanyMembershipFees(companyId: string) {

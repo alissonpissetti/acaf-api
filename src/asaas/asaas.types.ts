@@ -34,6 +34,7 @@ export type AsaasPayment = {
   status: string;
   subscription?: string;
   externalReference?: string;
+  description?: string;
   value?: number;
   /** Valor líquido após taxas do gateway. */
   netValue?: number;
@@ -48,6 +49,15 @@ export type AsaasPayment = {
   creditDate?: string;
   dateCreated?: string;
   split?: AsaasPaymentSplit[];
+  invoiceUrl?: string;
+  bankSlipUrl?: string;
+  transactionReceiptUrl?: string;
+};
+
+export type AsaasPixQrCode = {
+  encodedImage?: string;
+  payload?: string;
+  expirationDate?: string;
 };
 
 export type AsaasListResponse<T> = {

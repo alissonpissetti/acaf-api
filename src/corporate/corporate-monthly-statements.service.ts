@@ -20,6 +20,7 @@ export type MonthlyStatementListItem = {
   totalAmount: number;
   status: string;
   generatedAt: string;
+  hasCheckoutLink: boolean;
 };
 
 export type PlanBillingInStatement = PlanUsageInMonth & {
@@ -74,6 +75,7 @@ export class CorporateMonthlyStatementsService {
       totalAmount: Number(row.totalAmount),
       status: row.status,
       generatedAt: row.generatedAt.toISOString(),
+      hasCheckoutLink: Boolean(row.checkoutToken?.trim()),
     };
   }
 

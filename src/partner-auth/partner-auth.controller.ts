@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req, UseGuards } from '@nestjs/common';
+import { AuthOtpPurpose } from '../auth/auth-otp.entity';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { PartnerAuthService } from './partner-auth.service';
@@ -71,8 +72,41 @@ export class PartnerAuthController {
   }
 
   @Post('otp/request')
-  requestOtp(@Body() body: { mobilePhone: string }) {
-    return this.auth.requestLoginOtp(body.mobilePhone ?? '');
+  @HttpCode(200)
+  requestOtp(@Body() body: { mobilePhone: string; purpose?: 'login' | 'password_reset' }) {
+    const purpose =
+      body.purpose === 'password_reset'
+        ? AuthOtpPurpose.PASSWORD_RESET
+        : AuthOtpPurpose.PARTNER_LOGIN;
+    return this.auth.requestOtp(body.mobilePhone ?? '', purpose);
+  }
+
+  @Post('password-reset/request')
+  @HttpCode(200)
+  requestPasswordReset(@Body() body: { login: string; channel: 'sms' | 'email' }) {
+    return this.auth.requestPasswordReset(body.login ?? '', body.channel);
+  }
+
+  @Post('password/reset')
+  @HttpCode(200)
+  resetPassword(
+    @Body()
+    body: {
+      login?: string;
+      mobilePhone?: string;
+      channel?: 'sms' | 'email';
+      code: string;
+      newPassword: string;
+    },
+  ) {
+    const login = (body.login ?? body.mobilePhone ?? '').trim();
+    const channel = body.channel === 'email' ? 'email' : 'sms';
+    return this.auth.resetPasswordWithOtp({
+      login,
+      channel,
+      code: body.code ?? '',
+      newPassword: body.newPassword ?? '',
+    });
   }
 
   @Post('otp/login')

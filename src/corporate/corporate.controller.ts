@@ -17,6 +17,11 @@ import { CorporateAccessService } from './corporate-access.service';
 import { CorporateCompaniesService } from './corporate-companies.service';
 import { CorporateEmployeesService, type EmployeeDto } from './corporate-employees.service';
 import { CorporateInvoicesService } from './corporate-invoices.service';
+import {
+  CorporateCompanyPaymentService,
+  type SaveCompanyPaymentMethodBody,
+} from './corporate-company-payment.service';
+import type { PublicInvoiceCheckoutCreditCardBody } from './corporate-invoice-checkout.service';
 import { CorporateJwtAuthGuard } from '../corporate-auth/corporate-jwt-auth.guard';
 import { currentMonthKey } from './corporate-domain';
 
@@ -33,7 +38,19 @@ export class CorporateController {
     private readonly employees: CorporateEmployeesService,
     private readonly invoices: CorporateInvoicesService,
     private readonly companies: CorporateCompaniesService,
+    private readonly paymentMethods: CorporateCompanyPaymentService,
   ) {}
+
+  private clientIp(req: Request): string {
+    const forwarded = req.headers['x-forwarded-for'];
+    if (typeof forwarded === 'string' && forwarded.trim()) {
+      return forwarded.split(',')[0].trim();
+    }
+    if (Array.isArray(forwarded) && forwarded[0]) {
+      return forwarded[0].split(',')[0].trim();
+    }
+    return req.socket?.remoteAddress?.trim() || '127.0.0.1';
+  }
 
   private async companyFromReq(req: CorpRequest) {
     return this.access.assertCompanyAccess(req.user.userId, req.user.companyId);
@@ -176,6 +193,40 @@ export class CorporateController {
     return this.employees.resendInvite(company, id);
   }
 
+  @Get('payment-methods')
+  @UseGuards(CorporateJwtAuthGuard)
+  async listPaymentMethods(@Req() req: CorpRequest) {
+    const company = await this.companyFromReq(req);
+    return this.paymentMethods.listForCompany(company.id);
+  }
+
+  /** Cadastra cartão tokenizado para recorrência (não cobra nesta etapa). */
+  @Post('payment-methods')
+  @UseGuards(CorporateJwtAuthGuard)
+  async addPaymentMethod(
+    @Req() req: CorpRequest,
+    @Body() body: SaveCompanyPaymentMethodBody,
+  ) {
+    const company = await this.companyFromReq(req);
+    const customerId = await this.paymentMethods.ensureAsaasCustomerForCompany(company);
+    return this.paymentMethods.tokenizeAndSave(company, customerId, body, this.clientIp(req), true);
+  }
+
+  @Delete('payment-methods/:id')
+  @UseGuards(CorporateJwtAuthGuard)
+  async removePaymentMethod(@Req() req: CorpRequest, @Param('id') id: string) {
+    const company = await this.companyFromReq(req);
+    await this.paymentMethods.removeMethod(company.id, id);
+    return { ok: true };
+  }
+
+  @Patch('payment-methods/:id/default')
+  @UseGuards(CorporateJwtAuthGuard)
+  async setDefaultPaymentMethod(@Req() req: CorpRequest, @Param('id') id: string) {
+    const company = await this.companyFromReq(req);
+    return this.paymentMethods.setDefault(company.id, id);
+  }
+
   @Get('invoices')
   @UseGuards(CorporateJwtAuthGuard)
   async listInvoices(@Req() req: CorpRequest) {
@@ -188,6 +239,24 @@ export class CorporateController {
   async getInvoice(@Req() req: CorpRequest, @Param('monthKey') monthKey: string) {
     const company = await this.companyFromReq(req);
     return this.invoices.getInvoice(company, monthKey);
+  }
+
+  @Get('invoices/:monthKey/usage')
+  @UseGuards(CorporateJwtAuthGuard)
+  async getInvoiceUsage(@Req() req: CorpRequest, @Param('monthKey') monthKey: string) {
+    const company = await this.companyFromReq(req);
+    return this.invoices.getInvoiceUsage(company, monthKey);
+  }
+
+  @Get('invoices/:monthKey/employees/:employeeId/check-ins')
+  @UseGuards(CorporateJwtAuthGuard)
+  async getInvoiceEmployeeCheckIns(
+    @Req() req: CorpRequest,
+    @Param('monthKey') monthKey: string,
+    @Param('employeeId') employeeId: string,
+  ) {
+    const company = await this.companyFromReq(req);
+    return this.employees.getEmployeeCheckInsForMonth(company.id, employeeId, monthKey);
   }
 
   @Get('invites/:token')

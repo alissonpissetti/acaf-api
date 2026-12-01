@@ -102,6 +102,14 @@ export function currentAssociatePayingLivesMonthPrefix(): string {
   return currentMonthPrefixBr();
 }
 
+export function previousAssociatePayingLivesMonthPrefix(monthPrefix = currentMonthPrefixBr()): string {
+  const [y, m] = monthPrefix.split('-').map((part) => Number(part));
+  if (!y || !m) return monthPrefix;
+  const d = new Date(Date.UTC(y, m - 1, 1));
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
 /** Titulares únicos com check-in de plano no mês civil (confirmado ou pendente). */
 export function countCheckInPayingHoldersThisMonth(
   store: ApiStore,
@@ -155,6 +163,11 @@ export type PayingLivesDiagnostics = {
   checkInLogTotal: number;
   /** Último check-in de plano no log (independente do mês). */
   lastPlanCheckIn: PlanCheckInLogSummary | null;
+  /** Pico gravado nos snapshots do mês civil anterior (só informativo). */
+  previousMonthPrefix?: string;
+  previousMonthPeakPayingLives?: number;
+  /** Check-ins de plano no mês anterior (titulares únicos). */
+  previousMonthCheckInHolders?: number;
 };
 
 function countPendingHoldersThisMonth(
@@ -211,8 +224,8 @@ export function diagnoseAssociatePayingLives(store: ApiStore): PayingLivesDiagno
  * O KPI oficial (snapshots / dashboard) aplica piso mensal: no mesmo mês civil o número
  * não retrocede; só recomeça quando o mês muda.
  */
-export function countAssociatePayingLives(store: ApiStore): number {
-  return payingLifeHolderKeys(store).size;
+export function countAssociatePayingLives(store: ApiStore, monthPrefix?: string): number {
+  return payingLifeHolderKeys(store, undefined, monthPrefix ?? currentMonthPrefixBr()).size;
 }
 
 /**
@@ -227,6 +240,91 @@ export function countAssociatePayingLivesThroughDate(
   const keys = new Set<string>();
   collectCheckInHolderKeysThroughDate(store, monthPrefix, throughYmd, keys, unitIds);
   return keys.size;
+}
+
+export type PayingLivesMonthlyBucket = {
+  monthKey: string;
+  /** Titulares com 1º check-in de plano ever neste mês (laranja no gráfico). */
+  newHolders: number;
+  /** Titulares que já tinham check-in de plano antes deste mês (azul). */
+  returningHolders: number;
+  /** Soma titulares únicos no mês (novos + recorrentes). */
+  totalHolders: number;
+};
+
+function forEachPlanCheckInBrDate(
+  store: ApiStore,
+  visit: (holderKey: string, brDate: string) => void,
+): void {
+  for (const entry of store.checkInLog ?? []) {
+    if (!isConnectPlanCheckInType(entry.type)) continue;
+    const key = normalizeHolderKey(entry.holderName);
+    const d = checkInBrDateKey(entry.validatedAt);
+    if (key && d) visit(key, d);
+  }
+  for (const pending of store.pendingCheckIns ?? []) {
+    if (pending.status !== 'pending') continue;
+    if (!isConnectPlanCheckInType(pending.type)) continue;
+    const key = normalizeHolderKey(pending.holderName);
+    const d = checkInBrDateKey(pending.requestedAt);
+    if (key && d) visit(key, d);
+  }
+}
+
+function firstPlanCheckInBrDateByHolder(store: ApiStore): Map<string, string> {
+  const first = new Map<string, string>();
+  forEachPlanCheckInBrDate(store, (key, d) => {
+    const prev = first.get(key);
+    if (!prev || d < prev) first.set(key, d);
+  });
+  return first;
+}
+
+function holderKeysWithPlanCheckInInMonth(store: ApiStore, monthKey: string): Set<string> {
+  const keys = new Set<string>();
+  forEachPlanCheckInBrDate(store, (key, d) => {
+    if (d.slice(0, 7) === monthKey) keys.add(key);
+  });
+  return keys;
+}
+
+/**
+ * Histórico mês a mês: titulares únicos com check-in de plano, divididos entre
+ * 1º check-in na plataforma (novo) e quem já usou em meses anteriores (recorrente).
+ */
+export function buildPayingLivesMonthlyHistory(store: ApiStore): PayingLivesMonthlyBucket[] {
+  const firstByHolder = firstPlanCheckInBrDateByHolder(store);
+  const monthKeys = new Set<string>();
+
+  forEachPlanCheckInBrDate(store, (_key, d) => {
+    monthKeys.add(d.slice(0, 7));
+  });
+  for (const row of store.associateRepasseSnapshots ?? []) {
+    const mk = String(row?.date ?? '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(mk)) monthKeys.add(mk);
+  }
+  monthKeys.add(currentMonthPrefixBr());
+
+  return [...monthKeys]
+    .sort()
+    .map((monthKey) => {
+      const inMonth = holderKeysWithPlanCheckInInMonth(store, monthKey);
+      let newHolders = 0;
+      let returningHolders = 0;
+      for (const key of inMonth) {
+        const first = firstByHolder.get(key);
+        if (!first) continue;
+        const firstMonth = first.slice(0, 7);
+        if (firstMonth === monthKey) newHolders += 1;
+        else if (firstMonth < monthKey) returningHolders += 1;
+      }
+      return {
+        monthKey,
+        newHolders,
+        returningHolders,
+        totalHolders: newHolders + returningHolders,
+      };
+    });
 }
 
 /** Primeira data (Brasília) com check-in de plano no mês, ou null. */

@@ -9,6 +9,7 @@ import { CompanyAccess } from './company-access.entity';
 import { CompanyEmployee } from './company-employee.entity';
 import { CompanyInvite } from './company-invite.entity';
 import { CompanyInvoice } from './company-invoice.entity';
+import { CompanyPaymentMethod } from './company-payment-method.entity';
 import { Company } from './company.entity';
 import { CorporateAccessService } from './corporate-access.service';
 import { CorporateCompaniesService } from './corporate-companies.service';
@@ -16,15 +17,21 @@ import { CorporateController } from './corporate.controller';
 import { CorporateEmployeesService } from './corporate-employees.service';
 import { CorporateInvoicesService } from './corporate-invoices.service';
 import { CorporateMonthlyStatementsService } from './corporate-monthly-statements.service';
+import { CorporateInvoiceCheckoutService } from './corporate-invoice-checkout.service';
+import { CorporateCompanyPaymentService } from './corporate-company-payment.service';
+import { CorporatePublicController } from './corporate-public.controller';
+import { AsaasModule } from '../asaas/asaas.module';
 
 @Module({
   imports: [
+    forwardRef(() => AsaasModule),
     TypeOrmModule.forFeature([
       Company,
       CompanyAccess,
       CompanyEmployee,
       CompanyInvite,
       CompanyInvoice,
+      CompanyPaymentMethod,
       User,
     ]),
     forwardRef(() => UsersModule),
@@ -32,13 +39,15 @@ import { CorporateMonthlyStatementsService } from './corporate-monthly-statement
     SmsModule,
     forwardRef(() => CorporateAuthModule),
   ],
-  controllers: [CorporateController],
+  controllers: [CorporateController, CorporatePublicController],
   providers: [
     CorporateAccessService,
     CorporateCompaniesService,
     CorporateEmployeesService,
     CorporateInvoicesService,
     CorporateMonthlyStatementsService,
+    CorporateInvoiceCheckoutService,
+    CorporateCompanyPaymentService,
   ],
   exports: [
     CorporateAccessService,
@@ -46,6 +55,8 @@ import { CorporateMonthlyStatementsService } from './corporate-monthly-statement
     CorporateEmployeesService,
     CorporateInvoicesService,
     CorporateMonthlyStatementsService,
+    CorporateInvoiceCheckoutService,
+    CorporateCompanyPaymentService,
   ],
 })
 export class CorporateModule {}
