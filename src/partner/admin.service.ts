@@ -99,6 +99,7 @@ import {
 import { listUnitPrimaryMemberRows } from './unit-primary-members';
 import { PartnerOnboardingService } from '../partner-auth/partner-onboarding.service';
 import { CorporateManagerOnboardingService } from '../corporate-auth/corporate-manager-onboarding.service';
+import { CorporateBenefitPolicyService } from '../corporate/corporate-benefit-policy.service';
 import { isConnectSyntheticEmail } from '../asaas/connect-checkout-identity';
 
 type ConnectPlan = {
@@ -180,7 +181,22 @@ export class AdminService {
     private readonly partnerOnboarding: PartnerOnboardingService,
     private readonly corporateManagerOnboarding: CorporateManagerOnboardingService,
     private readonly associations: AssociationsService,
+    private readonly benefitPolicy: CorporateBenefitPolicyService,
   ) {}
+
+  async patchCompanyBenefitBounds(
+    id: string,
+    body: { benefitSubsidyMin?: number | null; benefitSubsidyMax?: number | null },
+  ) {
+    const company = await this.benefitPolicy.updateCompanyBounds(id, body);
+    const policy = await this.benefitPolicy.getPolicySummary(company.id);
+    return {
+      ...(await this.companyDtoWithOwner(company)),
+      benefitSubsidyMin: company.benefitSubsidyMin != null ? Number(company.benefitSubsidyMin) : null,
+      benefitSubsidyMax: company.benefitSubsidyMax != null ? Number(company.benefitSubsidyMax) : null,
+      benefitPolicy: policy,
+    };
+  }
 
   /** Persiste capa a partir da 1ª foto da galeria quando a unidade não tem capa. */
   ensureUnitHeroPhotos(unitIds: string[]): void {
@@ -1444,12 +1460,25 @@ export class AdminService {
     dailyFeePercent?: number;
     checkInMaxRadiusKm?: number;
     gymSwitchMinCheckinsAtUnit?: number;
+    corporateBenefitPerMonth?: number;
+    corporateBenefitMin?: number;
+    corporateBenefitMax?: number;
     connectPlans?: ConnectPlan[];
     evolutionApiBaseUrl?: string;
     evolutionApiKey?: string;
     apiPublicBaseUrl?: string;
   }) {
     const domain = { ...(getDomain() as ConnectDomain) };
+    let domainPersisted = false;
+
+    const roundMoney = (n: number) => Math.round(n * 100) / 100;
+    const parseMoneyField = (value: number, label: string): number => {
+      const v = roundMoney(Number(value));
+      if (!Number.isFinite(v) || v < 0) {
+        throw new BadRequestException(`${label}: informe um valor em reais válido (≥ 0).`);
+      }
+      return v;
+    };
 
     if (body.connectFeePercent != null) {
       await this.systemSettings.set('connectFeePercent', String(body.connectFeePercent));
@@ -1467,6 +1496,36 @@ export class AdminService {
       const n = normalizeGymSwitchMinCheckinsAtUnitInput(body.gymSwitchMinCheckinsAtUnit);
       await this.systemSettings.set(SYSTEM_SETTING_KEYS.gymSwitchMinCheckinsAtUnit, String(n));
     }
+    if (body.corporateBenefitPerMonth != null) {
+      domain.corporateBenefitPerMonth = parseMoneyField(
+        body.corporateBenefitPerMonth,
+        'Repasse padrão',
+      );
+      domainPersisted = true;
+    }
+    if (body.corporateBenefitMin != null) {
+      domain.corporateBenefitMin = parseMoneyField(body.corporateBenefitMin, 'Repasse mínimo');
+      domainPersisted = true;
+    }
+    if (body.corporateBenefitMax != null) {
+      domain.corporateBenefitMax = parseMoneyField(body.corporateBenefitMax, 'Repasse máximo');
+      domainPersisted = true;
+    }
+    if (domainPersisted) {
+      const min = Number(domain.corporateBenefitMin ?? 0);
+      const max = Number(domain.corporateBenefitMax ?? 799.9);
+      if (min > max) {
+        throw new BadRequestException('O repasse mínimo não pode ser maior que o repasse máximo.');
+      }
+      const defaultAmount = Number(domain.corporateBenefitPerMonth ?? 44.9);
+      if (defaultAmount < min || defaultAmount > max) {
+        throw new BadRequestException(
+          'O repasse padrão deve estar entre o mínimo e o máximo configurados.',
+        );
+      }
+      saveDomain(domain);
+    }
+
     if (body.connectPlans) {
       domain.connectPlans = normalizeConnectPlans(body.connectPlans);
     }

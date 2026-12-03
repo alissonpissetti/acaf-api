@@ -9,6 +9,11 @@
         "include": "mail/assets/**/*",
         "outDir": "dist",
         "watchAssets": true
+      },
+      {
+        "include": "partner-legal/corporate-onboarding-contract.default.html",
+        "outDir": "dist",
+        "watchAssets": true
       }
     ]
   }

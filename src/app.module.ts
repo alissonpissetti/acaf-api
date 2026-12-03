@@ -23,6 +23,7 @@ import { CompanyEmployee } from './corporate/company-employee.entity';
 import { CompanyInvite } from './corporate/company-invite.entity';
 import { CompanyInvoice } from './corporate/company-invoice.entity';
 import { CompanyPaymentMethod } from './corporate/company-payment-method.entity';
+import { CompanyBenefitSchedule } from './corporate/company-benefit-schedule.entity';
 import { CorporateModule } from './corporate/corporate.module';
 import { AccessControlModule } from './access-control/access-control.module';
 import { FinanceModule } from './finance/finance.module';
@@ -82,9 +83,11 @@ import { ChangelogModule } from './changelog/changelog.module';
 import { ChangelogEntry } from './changelog/changelog-entry.entity';
 import { AssociationsModule } from './associations/associations.module';
 import { Association } from './associations/association.entity';
+import { AssociationPortalAccessLog } from './associations/association-portal-access-log.entity';
 import { PartnerLegalModule } from './partner-legal/partner-legal.module';
 import { MemberAuthModule } from './member-auth/member-auth.module';
 import { PartnerLegalDocument } from './partner-legal/partner-legal-document.entity';
+import { CorporateTermsAcceptance } from './partner-legal/corporate-terms-acceptance.entity';
 import { PartnerTermsAcceptance } from './partner-legal/partner-terms-acceptance.entity';
 import { ProjectTasksModule } from './project-tasks/project-tasks.module';
 import { ProjectTask } from './project-tasks/project-task.entity';
@@ -130,6 +133,7 @@ import { SocialChannel } from './social-posts/social-channel.entity';
             CompanyInvite,
             CompanyInvoice,
             CompanyPaymentMethod,
+            CompanyBenefitSchedule,
             UnitSchedule,
             PartnerStore,
             NavModule,
@@ -180,8 +184,10 @@ import { SocialChannel } from './social-posts/social-channel.entity';
             SystemSetting,
             ChangelogEntry,
             Association,
+            AssociationPortalAccessLog,
             PartnerLegalDocument,
             PartnerTermsAcceptance,
+            CorporateTermsAcceptance,
             ProjectTask,
             ProjectTaskAttachment,
             ProjectTaskComment,

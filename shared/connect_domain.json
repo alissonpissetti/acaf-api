@@ -5,6 +5,8 @@
   "evolutionApiBaseUrl": "",
   "evolutionApiKey": "",
   "corporateBenefitPerMonth": 44.9,
+  "corporateBenefitMin": 39,
+  "corporateBenefitMax": 799.9,
   "feeModel": {
     "gymPortalVisible": "20% sobre o valor de cada diária e sobre o total mensal dos planos de assinatura (colaborador + benefício corporativo).",
     "corporateNotShownToGym": "Legado: o benefício corporativo integra o total visível ao parceiro; a taxa de 20% incide sobre a soma."

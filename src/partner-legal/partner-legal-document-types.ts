@@ -1,4 +1,8 @@
-import { PARTNER_LEGAL_SLUG_ONBOARDING } from './partner-legal.constants';
+import { CORPORATE_LEGAL_SLUG_ONBOARDING, PARTNER_LEGAL_SLUG_ONBOARDING } from './partner-legal.constants';
+import {
+  DEFAULT_CORPORATE_ONBOARDING_CONTRACT_HTML,
+  DEFAULT_CORPORATE_ONBOARDING_CONTRACT_TITLE,
+} from './corporate-legal-template.variables';
 import {
   DEFAULT_ONBOARDING_CONTRACT_HTML,
   DEFAULT_ONBOARDING_CONTRACT_TITLE,
@@ -35,6 +39,15 @@ export const LEGAL_DOCUMENT_TYPES: LegalDocumentTypeDefinition[] = [
     usedInOnboarding: true,
     defaultTitle: DEFAULT_ONBOARDING_CONTRACT_TITLE,
     defaultContentHtml: DEFAULT_ONBOARDING_CONTRACT_HTML,
+  },
+  {
+    slug: CORPORATE_LEGAL_SLUG_ONBOARDING,
+    label: 'Contrato corporativo (B2B)',
+    description: 'Contrato de benefício corporativo aceito no onboarding do portal Movly Empresas.',
+    builtIn: true,
+    usedInOnboarding: true,
+    defaultTitle: DEFAULT_CORPORATE_ONBOARDING_CONTRACT_TITLE,
+    defaultContentHtml: DEFAULT_CORPORATE_ONBOARDING_CONTRACT_HTML,
   },
 ];
 

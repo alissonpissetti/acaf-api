@@ -183,6 +183,15 @@ export type AcafAssociateMeta = {
   /** Demais colunas da planilha “NOVA ASSINATURA” para cobrança e cadastro. */
   contactPhone?: string;
   complement?: string;
+  /** Bloqueia sync automático/manual via API de consulta da associação. */
+  externalSyncLocked?: boolean;
+  partnerTouchedAt?: string;
+  externalMemberApi?: {
+    syncLocked?: boolean;
+    lastSyncedAt?: string;
+    lastRemoteStatus?: boolean;
+    lastRemoteFound?: boolean;
+  };
 };
 
 export type StudentChannel = 'daily_pass' | 'connect_primary';
@@ -197,6 +206,8 @@ export type GymStudent = {
   channel: StudentChannel;
   connectPlanId?: ConnectPlanId;
   corporateBenefitPerMonth?: number;
+  employeeChargePerMonth?: number;
+  planReferencePricePerMonth?: number;
   /** Slug estável da empresa empregadora. */
   companySlug?: string;
   /** Nome fantasia da empresa empregadora. */
@@ -392,7 +403,13 @@ export type ConnectMemberRecord = {
   primaryCheckInsSinceFirst: number;
   /** Assinatura local do plano na unidade (carteira / check-in nesta academia). */
   unitSubscription?: UnitGymSubscriptionRecord | null;
+  companyId?: string;
   companyName?: string;
+  /** Repasse mensal da empresa (subsídio vigente na assinatura). */
+  corporateSubsidyPerMonth?: number;
+  corporateBenefitPerMonth?: number;
+  employeeChargePerMonth?: number;
+  planReferencePricePerMonth?: number;
   /** IDs no Asaas após checkout com cartão. */
   asaasCustomerId?: string;
   asaasSubscriptionId?: string;

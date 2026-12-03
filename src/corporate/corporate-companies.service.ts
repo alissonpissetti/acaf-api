@@ -150,6 +150,10 @@ export class CorporateCompaniesService {
       phone: company.phone,
       status: company.status,
       enrollmentCode: company.enrollmentCode ?? null,
+      benefitSubsidyMin:
+        company.benefitSubsidyMin != null ? Number(company.benefitSubsidyMin) : null,
+      benefitSubsidyMax:
+        company.benefitSubsidyMax != null ? Number(company.benefitSubsidyMax) : null,
       commercialOwnerUserId: company.commercialOwnerUserId ?? null,
       createdAt: company.createdAt.toISOString(),
       updatedAt: company.updatedAt.toISOString(),

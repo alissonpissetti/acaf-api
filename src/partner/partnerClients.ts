@@ -33,6 +33,8 @@ export type PartnerClientSummary = {
   relationship: PartnerClientRelationship;
   dailyPassPricePaid?: number;
   corporateBenefitPerMonth?: number;
+  employeeChargePerMonth?: number;
+  planReferencePricePerMonth?: number;
 };
 
 export type PartnerClientCheckIn = {
@@ -83,6 +85,8 @@ type ClientAccumulator = {
   studentIds: Set<string>;
   dailyPassPricePaid?: number;
   corporateBenefitPerMonth?: number;
+  employeeChargePerMonth?: number;
+  planReferencePricePerMonth?: number;
 };
 
 function connectPlanLabel(planId?: ConnectPlanId): string | undefined {
@@ -126,6 +130,12 @@ function mergeStudentFields(acc: ClientAccumulator, student: GymStudent): void {
   if (student.dailyPassPricePaid != null) acc.dailyPassPricePaid = student.dailyPassPricePaid;
   if (student.corporateBenefitPerMonth != null) {
     acc.corporateBenefitPerMonth = student.corporateBenefitPerMonth;
+  }
+  if (student.employeeChargePerMonth != null) {
+    acc.employeeChargePerMonth = student.employeeChargePerMonth;
+  }
+  if (student.planReferencePricePerMonth != null) {
+    acc.planReferencePricePerMonth = student.planReferencePricePerMonth;
   }
   if (student.name.trim().length >= acc.name.trim().length) acc.name = student.name.trim();
 }
@@ -230,6 +240,8 @@ function toSummary(acc: ClientAccumulator): PartnerClientSummary {
     relationship: relationshipFor(acc),
     dailyPassPricePaid: acc.dailyPassPricePaid,
     corporateBenefitPerMonth: acc.corporateBenefitPerMonth,
+    employeeChargePerMonth: acc.employeeChargePerMonth,
+    planReferencePricePerMonth: acc.planReferencePricePerMonth,
   };
 }
 
@@ -264,6 +276,17 @@ export function listPartnerClients(
       acc.email = holderEmail;
     }
     if (member.holderCpf?.trim() && !acc.cpf) acc.cpf = member.holderCpf.trim();
+    if (member.corporateSubsidyPerMonth != null) {
+      acc.corporateBenefitPerMonth = member.corporateSubsidyPerMonth;
+    } else if (member.corporateBenefitPerMonth != null) {
+      acc.corporateBenefitPerMonth = member.corporateBenefitPerMonth;
+    }
+    if (member.employeeChargePerMonth != null) {
+      acc.employeeChargePerMonth = member.employeeChargePerMonth;
+    }
+    if (member.planReferencePricePerMonth != null) {
+      acc.planReferencePricePerMonth = member.planReferencePricePerMonth;
+    }
   }
 
   for (const student of store.students) {

@@ -12,6 +12,16 @@ function connectPlanIdsFromDomain(): ConnectPlanId[] {
   return (domain.connectPlans ?? []).map((p) => p.id as ConnectPlanId);
 }
 
+function memberPlanReferencePrice(member: { connectPlanId: ConnectPlanId; planReferencePricePerMonth?: number; unitSubscription?: { pricePerMonth?: number } | null }): number {
+  if (member.planReferencePricePerMonth != null) {
+    return Number(member.planReferencePricePerMonth);
+  }
+  if (member.unitSubscription?.pricePerMonth != null) {
+    return Number(member.unitSubscription.pricePerMonth);
+  }
+  return planPrice(member.connectPlanId);
+}
+
 function planPrice(planId: ConnectPlanId): number {
   const domain = getDomain() as { connectPlans?: Array<{ id: string; pricePerMonth?: number }> };
   const plan = domain.connectPlans?.find((p) => p.id === planId);
@@ -48,7 +58,7 @@ export function recomputeConnectPayouts(store: ApiStore): void {
         if (!group.length) return null;
         const activeMembers = group.length;
         const checkIns = group.reduce((sum, m) => sum + m.primaryCheckInsSinceFirst, 0);
-        const gross = activeMembers * planPrice(planId);
+        const gross = group.reduce((sum, m) => sum + memberPlanReferencePrice(m), 0);
         return {
           connectPlanId: planId,
           activeMembers,
@@ -58,10 +68,7 @@ export function recomputeConnectPayouts(store: ApiStore): void {
       })
       .filter((line): line is MonthlyPayout['connectLines'][number] => line != null);
 
-    const connectGross = connectLines.reduce(
-      (sum, line) => sum + line.activeMembers * planPrice(line.connectPlanId),
-      0,
-    );
+    const connectGross = atUnit.reduce((sum, m) => sum + memberPlanReferencePrice(m), 0);
     const connectRepasseTotal = netFromGross(store, unit.id, connectGross);
 
     const updated: MonthlyPayout = {

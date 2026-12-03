@@ -11,6 +11,9 @@ import { CompanyInvite } from './company-invite.entity';
 import { CompanyInvoice } from './company-invoice.entity';
 import { CompanyPaymentMethod } from './company-payment-method.entity';
 import { Company } from './company.entity';
+import { CompanyBenefitSchedule } from './company-benefit-schedule.entity';
+import { CorporateBenefitPolicyService } from './corporate-benefit-policy.service';
+import { CorporateBenefitAsaasSyncService } from './corporate-benefit-asaas-sync.service';
 import { CorporateAccessService } from './corporate-access.service';
 import { CorporateCompaniesService } from './corporate-companies.service';
 import { CorporateController } from './corporate.controller';
@@ -32,6 +35,7 @@ import { AsaasModule } from '../asaas/asaas.module';
       CompanyInvite,
       CompanyInvoice,
       CompanyPaymentMethod,
+      CompanyBenefitSchedule,
       User,
     ]),
     forwardRef(() => UsersModule),
@@ -48,6 +52,8 @@ import { AsaasModule } from '../asaas/asaas.module';
     CorporateMonthlyStatementsService,
     CorporateInvoiceCheckoutService,
     CorporateCompanyPaymentService,
+    CorporateBenefitPolicyService,
+    CorporateBenefitAsaasSyncService,
   ],
   exports: [
     CorporateAccessService,
@@ -57,6 +63,8 @@ import { AsaasModule } from '../asaas/asaas.module';
     CorporateMonthlyStatementsService,
     CorporateInvoiceCheckoutService,
     CorporateCompanyPaymentService,
+    CorporateBenefitPolicyService,
+    CorporateBenefitAsaasSyncService,
   ],
 })
 export class CorporateModule {}

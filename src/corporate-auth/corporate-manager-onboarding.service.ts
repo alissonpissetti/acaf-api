@@ -25,6 +25,7 @@ import { Company } from '../corporate/company.entity';
 import { formatCnpj, isValidCnpj, isValidCpf, isValidMobilePhone, normalizeCnpj, normalizeCpf, normalizeMobilePhone } from '../users/person.utils';
 import { UserRole, userHasRole } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
+import { CorporateAuthService } from './corporate-auth.service';
 import { CorporateManagerOnboardingCnpjChallenge } from './corporate-manager-onboarding-cnpj-challenge.entity';
 import { CorporateManagerOnboardingInvite } from './corporate-manager-onboarding-invite.entity';
 
@@ -130,6 +131,7 @@ export class CorporateManagerOnboardingService {
     private readonly sms: SmsService,
     private readonly config: ConfigService,
     private readonly onboardingNotifications: OnboardingNotificationsService,
+    private readonly corporateAuth: CorporateAuthService,
   ) {}
 
   private corporatePortalBaseUrl(): string {
@@ -305,7 +307,11 @@ export class CorporateManagerOnboardingService {
       password: string;
       confirmUpdateExisting?: boolean;
     },
-  ): Promise<{ ok: true; message: string }> {
+  ): Promise<
+    Awaited<ReturnType<CorporateAuthService['issueOnboardingSession']>> & {
+      message: string;
+    }
+  > {
     const row = await this.findValidInvite(token);
     const company = await this.corporateAccess.findCompanyById(row.companyId);
     if (!company) throw new NotFoundException('Empresa não encontrada.');
@@ -403,7 +409,11 @@ export class CorporateManagerOnboardingService {
     row: CorporateManagerOnboardingInvite,
     company: Company,
     userId: string,
-  ): Promise<{ ok: true; message: string }> {
+  ): Promise<
+    Awaited<ReturnType<CorporateAuthService['issueOnboardingSession']>> & {
+      message: string;
+    }
+  > {
     await this.corporateAccess.linkUserToCompany(company.id, userId);
     await this.corporateEmployees.linkManagerUserAsEmployee(company.id, userId);
 
@@ -426,10 +436,12 @@ export class CorporateManagerOnboardingService {
       managerEmail: user?.email ?? '',
     });
 
+    const session = await this.corporateAuth.issueOnboardingSession(userId, company.id);
+
     return {
-      ok: true,
+      ...session,
       message:
-        'Cadastro concluído. Sua empresa está em análise pela equipe Movly; após a aprovação você poderá acessar o portal com seu e-mail e senha.',
+        'Dados salvos. Assine o contrato de benefício corporativo para concluir. Após aprovação da Movly, você acessará o portal com seu e-mail e senha.',
     };
   }
 

@@ -379,6 +379,14 @@ export class AdminController {
     return this.admin.updateCompanyStatus(id, body.status, req.user.userId);
   }
 
+  @Patch('companies/:id/benefit-subsidy-bounds')
+  patchCompanyBenefitBounds(
+    @Param('id') id: string,
+    @Body() body: { benefitSubsidyMin?: number | null; benefitSubsidyMax?: number | null },
+  ) {
+    return this.admin.patchCompanyBenefitBounds(id, body);
+  }
+
   @Post('companies/:id/manager-onboarding-invite')
   createCompanyManagerOnboardingInvite(@Req() req: AuthRequest, @Param('id') id: string) {
     return this.admin.createCompanyManagerOnboardingInvite(id, req.user.userId);
@@ -499,6 +507,9 @@ export class AdminController {
       dailyFeePercent?: number;
       checkInMaxRadiusKm?: number;
       gymSwitchMinCheckinsAtUnit?: number;
+      corporateBenefitPerMonth?: number;
+      corporateBenefitMin?: number;
+      corporateBenefitMax?: number;
       connectPlans?: Array<{
         id: string;
         name: string;

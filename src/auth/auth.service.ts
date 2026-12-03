@@ -12,6 +12,9 @@ import { UsersService } from '../users/users.service';
 import { AuthOtpPurpose } from './auth-otp.entity';
 import { AuthOtpService } from './auth-otp.service';
 import { AuthPortalEligibilityService } from './auth-portal-eligibility.service';
+import { AssociationPortalAccessLogService } from '../associations/association-portal-access-log.service';
+import { isAssociationPortalClientRequest } from '../associations/association-portal-access-log.http';
+import type { Request } from 'express';
 
 const OTP_REQUEST_MESSAGE =
   'Se o número estiver cadastrado, você receberá um código no celular em instantes.';
@@ -26,6 +29,7 @@ export class AuthService {
     private readonly otp: AuthOtpService,
     private readonly sms: SmsService,
     private readonly portalEligibility: AuthPortalEligibilityService,
+    private readonly portalAccessLog: AssociationPortalAccessLogService,
   ) {}
 
   private async assertLoginAllowed(user: User): Promise<void> {
@@ -37,7 +41,7 @@ export class AuthService {
     throw new UnauthorizedException('E-mail ou senha inválidos.');
   }
 
-  async login(email: string, password: string) {
+  async login(email: string, password: string, req?: Request) {
     const user = await this.users.findByEmail(email);
     if (!user) {
       throw new UnauthorizedException('E-mail ou senha inválidos.');
@@ -50,7 +54,7 @@ export class AuthService {
       throw new UnauthorizedException('E-mail ou senha inválidos.');
     }
 
-    return this.issueSession(user);
+    return this.issueSession(user, 'password', req);
   }
 
   async requestOtp(mobilePhone: string, purpose: AuthOtpPurpose) {
@@ -80,7 +84,7 @@ export class AuthService {
     return { ok: true, message: OTP_REQUEST_MESSAGE };
   }
 
-  async loginWithOtp(mobilePhone: string, code: string) {
+  async loginWithOtp(mobilePhone: string, code: string, req?: Request) {
     const normalized = this.otp.normalizePhone(mobilePhone);
     const { userId } = await this.otp.verifyOtp({
       mobilePhone: normalized,
@@ -98,7 +102,7 @@ export class AuthService {
     }
 
     await this.assertLoginAllowed(user);
-    return this.issueSession(user);
+    return this.issueSession(user, 'otp', req);
   }
 
   async resetPasswordWithOtp(mobilePhone: string, code: string, newPassword: string) {
@@ -155,12 +159,21 @@ export class AuthService {
     return this.users.removeAvatar(userId, userId);
   }
 
-  private async issueSession(user: User) {
+  private async issueSession(user: User, loginMethod?: 'password' | 'otp', req?: Request) {
     const normalized = await this.users.ensureAvatarColor(user);
     const payload = { sub: normalized.id, email: normalized.email, roles: normalized.roles ?? [UserRole.ADMIN] };
     const accessToken = await this.jwt.signAsync(payload);
     const profile = await this.users.toSafeUserDetailed(normalized);
     const permissionKeys = await this.permissions.getUserPermissionKeys(normalized.id);
+
+    if (
+      loginMethod &&
+      isAssociationPortalClientRequest(req) &&
+      normalized.associationId &&
+      (await this.portalEligibility.canAccessAssociationPortal(normalized))
+    ) {
+      void this.portalAccessLog.recordLogin(normalized, normalized.associationId, loginMethod, req);
+    }
 
     return {
       accessToken,

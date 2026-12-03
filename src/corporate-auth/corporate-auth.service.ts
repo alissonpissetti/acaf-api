@@ -151,6 +151,44 @@ export class CorporateAuthService {
     return companyIds;
   }
 
+  /** JWT para assinar o contrato no onboarding, mesmo com empresa ainda pendente. */
+  async issueOnboardingSession(userId: string, companyId: string) {
+    const user = await this.users.findById(userId);
+    if (!user?.active) {
+      throw new UnauthorizedException('Usuário inválido.');
+    }
+
+    const linked = await this.access.listCompanyIdsForUser(user.id);
+    if (!linked.includes(companyId)) {
+      throw new UnauthorizedException('Empresa não vinculada ao usuário.');
+    }
+
+    const safe = this.users.toSafeUser(user);
+    const payload = {
+      sub: user.id,
+      email: user.email,
+      aud: 'corporate',
+      companyId,
+      onboarding: true,
+    };
+    const accessToken = await this.jwt.signAsync(payload);
+    const company = await this.access.findCompanyById(companyId);
+
+    return {
+      accessToken,
+      user: {
+        id: safe.id,
+        name: safe.name,
+        email: safe.email,
+        cpf: safe.cpf,
+        roles: safe.roles,
+        roleLabels: safe.roleLabels,
+      },
+      companyIds: [companyId],
+      company: company ? this.companies.toCompanyDto(company) : null,
+    };
+  }
+
   private async issueCorporateSession(user: User) {
     const companyIds = await this.assertCorporateLoginEligible(user.id);
 

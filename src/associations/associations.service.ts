@@ -9,6 +9,8 @@ import { Repository } from 'typeorm';
 import { Association } from './association.entity';
 import { associationPartnersPermissionKey } from './association-permissions';
 import { Permission } from '../access-control/permission.entity';
+import { DEFAULT_MEMBER_CONSULT_API_BASE_URL } from './association-member-consult.constants';
+import type { MemberConsultAutoSyncLastSummary } from './association-member-consult.types';
 
 const ACAF_DEFAULT = {
   slug: 'acaf',
@@ -38,6 +40,11 @@ export type AssociationDto = {
   createdAt: string;
   /** Chave de permissão do portal: `associacao.{slug}.parceiros` */
   partnersPermissionKey: string;
+  memberConsultApiBaseUrl: string | null;
+  memberConsultApiKeySet: boolean;
+  memberConsultAutoSyncEnabled: boolean;
+  memberConsultAutoSyncLastRunAt: string | null;
+  memberConsultAutoSyncLastSummary: MemberConsultAutoSyncLastSummary | null;
 };
 
 @Injectable()
@@ -68,6 +75,15 @@ export class AssociationsService implements OnModuleInit {
     return row;
   }
 
+  private parseAutoSyncSummary(raw: string | null): MemberConsultAutoSyncLastSummary | null {
+    if (!raw?.trim()) return null;
+    try {
+      return JSON.parse(raw) as MemberConsultAutoSyncLastSummary;
+    } catch {
+      return null;
+    }
+  }
+
   private toDto(row: Association): AssociationDto {
     return {
       id: row.id,
@@ -79,6 +95,14 @@ export class AssociationsService implements OnModuleInit {
       sortOrder: row.sortOrder,
       createdAt: row.createdAt.toISOString(),
       partnersPermissionKey: associationPartnersPermissionKey(row.slug),
+      memberConsultApiBaseUrl:
+        row.memberConsultApiBaseUrl?.trim() || DEFAULT_MEMBER_CONSULT_API_BASE_URL,
+      memberConsultApiKeySet: Boolean(row.memberConsultApiKey?.trim()),
+      memberConsultAutoSyncEnabled: row.memberConsultAutoSyncEnabled === true,
+      memberConsultAutoSyncLastRunAt: row.memberConsultAutoSyncLastRunAt
+        ? row.memberConsultAutoSyncLastRunAt.toISOString()
+        : null,
+      memberConsultAutoSyncLastSummary: this.parseAutoSyncSummary(row.memberConsultAutoSyncLastSummary),
     };
   }
 
@@ -140,6 +164,9 @@ export class AssociationsService implements OnModuleInit {
       portalPublicUrl?: string | null;
       sortOrder?: number;
       active?: boolean;
+      memberConsultApiBaseUrl?: string | null;
+      memberConsultApiKey?: string | null;
+      memberConsultAutoSyncEnabled?: boolean;
     },
   ): Promise<AssociationDto> {
     const row = await this.associations.findOne({ where: { id } });
@@ -159,8 +186,45 @@ export class AssociationsService implements OnModuleInit {
     if (patch.sortOrder !== undefined) row.sortOrder = patch.sortOrder;
     if (patch.active !== undefined) row.active = patch.active;
 
+    if (patch.memberConsultApiBaseUrl !== undefined) {
+      const url = patch.memberConsultApiBaseUrl?.trim();
+      row.memberConsultApiBaseUrl = url || null;
+    }
+    if (patch.memberConsultApiKey !== undefined) {
+      const key = patch.memberConsultApiKey?.trim();
+      if (key) {
+        row.memberConsultApiKey = key;
+      }
+    }
+    if (patch.memberConsultAutoSyncEnabled !== undefined) {
+      const enabled = patch.memberConsultAutoSyncEnabled === true;
+      if (enabled && !row.memberConsultApiKey?.trim() && !patch.memberConsultApiKey?.trim()) {
+        throw new BadRequestException(
+          'Configure a chave de consulta antes de ativar a sincronização automática.',
+        );
+      }
+      row.memberConsultAutoSyncEnabled = enabled;
+    }
+
     const saved = await this.associations.save(row);
     return this.toDto(saved);
+  }
+
+  async recordAutoSyncRun(id: string, summary: MemberConsultAutoSyncLastSummary): Promise<void> {
+    const row = await this.associations.findOne({ where: { id } });
+    if (!row) return;
+    row.memberConsultAutoSyncLastRunAt = new Date();
+    row.memberConsultAutoSyncLastSummary = JSON.stringify(summary);
+    await this.associations.save(row);
+  }
+
+  async listEligibleForAutoMemberConsult(): Promise<Association[]> {
+    return this.associations.find({
+      where: {
+        active: true,
+        memberConsultAutoSyncEnabled: true,
+      },
+    });
   }
 
   /**

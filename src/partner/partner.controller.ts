@@ -397,6 +397,11 @@ export class PartnerController {
     return this.partner.validateConnectEnrollmentCode(code ?? '', cpf);
   }
 
+  @Get('connect/plan-quotes')
+  listConnectPlanQuotes(@Query('code') code?: string) {
+    return this.partner.listConnectPlanQuotesForEnrollment(code ?? '');
+  }
+
   @Get('connect/daily-passes')
   listActiveDailyPasses(@Query('holderName') holderName?: string) {
     if (!holderName?.trim()) {

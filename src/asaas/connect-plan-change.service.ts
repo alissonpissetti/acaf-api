@@ -24,6 +24,9 @@ import {
 import { CONNECT_RECEIVABLE_CATEGORY_UPGRADE } from './connect-finance-receivable';
 import { ConnectFinanceSyncService } from './connect-finance-sync.service';
 import { buildConnectAsaasPaymentExternalReference } from './connect-asaas-external-ref';
+import { CorporateBenefitPolicyService } from '../corporate/corporate-benefit-policy.service';
+import { buildCorporatePlanPriceQuote } from '../corporate/connect-corporate-pricing';
+import { currentMonthKey } from '../corporate/corporate-domain';
 
 export type ConnectPlanChangeInput = {
   holderName: string;
@@ -63,7 +66,22 @@ export class ConnectPlanChangeService {
   constructor(
     private readonly asaas: AsaasClient,
     private readonly connectFinance: ConnectFinanceSyncService,
+    private readonly benefitPolicy: CorporateBenefitPolicyService,
   ) {}
+
+  private async resolveMemberEmployeeCharge(
+    member: NonNullable<ReturnType<typeof findConnectMember>>,
+    catalogMonthly: number,
+  ): Promise<ReturnType<typeof buildCorporatePlanPriceQuote>> {
+    if (!member.companyId?.trim()) {
+      return buildCorporatePlanPriceQuote(catalogMonthly, 0);
+    }
+    const subsidy = await this.benefitPolicy.resolveAmountForMonth(
+      member.companyId,
+      currentMonthKey(),
+    );
+    return buildCorporatePlanPriceQuote(catalogMonthly, subsidy);
+  }
 
   async changePlan(input: ConnectPlanChangeInput): Promise<ConnectPlanChangeResult> {
     const holderName = input.holderName.trim();
@@ -190,8 +208,9 @@ export class ConnectPlanChangeService {
       });
     }
 
+    const newPrice = await this.resolveMemberEmployeeCharge(member, newQuote.monthlyAmount);
     await this.asaas.updateSubscription(member.asaasSubscriptionId, {
-      value: newQuote.monthlyAmount,
+      value: newPrice.employeeCharge,
       description: `Movly — ${newQuote.name}`,
       externalReference: `${holderKey}:${toPlanId}`,
     });
@@ -200,6 +219,9 @@ export class ConnectPlanChangeService {
       holderName,
       connectPlanId: toPlanId,
       active: true,
+      corporateSubsidyPerMonth: newPrice.subsidyAmount,
+      employeeChargePerMonth: newPrice.employeeCharge,
+      planReferencePricePerMonth: newPrice.catalogPrice,
     });
 
     this.touchPlanChangeMetadata(holderName, fromPlanId, toPlanId, {
@@ -245,9 +267,10 @@ export class ConnectPlanChangeService {
   ): Promise<ConnectPlanChangeResult> {
     const holderKey = normalizeHolderKey(holderName);
 
+    const newPrice = await this.resolveMemberEmployeeCharge(member, newQuote.monthlyAmount);
     if (member.asaasSubscriptionId && this.asaas.isConfigured()) {
       await this.asaas.updateSubscription(member.asaasSubscriptionId, {
-        value: newQuote.monthlyAmount,
+        value: newPrice.employeeCharge,
         description: `Movly — ${newQuote.name}`,
         externalReference: `${holderKey}:${toPlanId}`,
       });
@@ -267,6 +290,9 @@ export class ConnectPlanChangeService {
       holderName,
       connectPlanId: toPlanId,
       active: true,
+      corporateSubsidyPerMonth: newPrice.subsidyAmount,
+      employeeChargePerMonth: newPrice.employeeCharge,
+      planReferencePricePerMonth: newPrice.catalogPrice,
     });
 
     this.touchPlanChangeMetadata(holderName, fromPlanId, toPlanId, {

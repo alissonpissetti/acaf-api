@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Not, Repository } from 'typeorm';
 import { CompanyInvoice } from '../corporate/company-invoice.entity';
 import { CorporateAccessService } from '../corporate/corporate-access.service';
+import { CorporateInvoicesService } from '../corporate/corporate-invoices.service';
 import { AccountReceivable } from './account-receivable.entity';
 import { CashEntryStatus, effectiveCashEntryStatus } from './cash-entry.types';
 import type { ReceivablePayerKind } from './receivable-counterparty.types';
@@ -80,6 +81,7 @@ export class PayerMembershipFeeStatementService {
     @InjectRepository(CompanyInvoice)
     private readonly companyInvoices: Repository<CompanyInvoice>,
     private readonly corporateAccess: CorporateAccessService,
+    private readonly corporateInvoices: CorporateInvoicesService,
   ) {}
 
   private async listReceivablesForPayer(kind: ReceivablePayerKind, refId: string) {
@@ -161,6 +163,8 @@ export class PayerMembershipFeeStatementService {
   async listForCompany(companyId: string): Promise<MembershipFeeMonthGroup[]> {
     const company = await this.corporateAccess.findCompanyById(companyId);
     if (!company) throw new NotFoundException('Empresa não encontrada.');
+
+    await this.corporateInvoices.reconcileOpenZeroInvoicesForCompany(company);
 
     const [receivableRows, invoiceRows] = await Promise.all([
       this.listReceivablesForPayer('company', company.id),

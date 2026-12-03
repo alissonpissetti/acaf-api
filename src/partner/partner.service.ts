@@ -68,6 +68,9 @@ import { currentMonthLabelBr } from './payoutMonth';
 import { buildNewUnit, emptyMonthlyPayout, type CreateUnitInput } from './unitFactory';
 import { CorporateAccessService } from '../corporate/corporate-access.service';
 import { CorporateEmployeesService } from '../corporate/corporate-employees.service';
+import { CorporateBenefitPolicyService } from '../corporate/corporate-benefit-policy.service';
+import { resolveCorporateConnectPlanQuote } from '../corporate/connect-corporate-pricing';
+import { currentMonthKey } from '../corporate/corporate-domain';
 import { registerDailyPassPurchase } from './dailyPassSales';
 import { isRemotePhotoUrl, resolveCatalogPhotoUrl, sanitizeUnitPhotosForApi } from './photoUrls';
 import { UnitScheduleService } from './unit-schedule.service';
@@ -120,6 +123,7 @@ export class PartnerService {
     private readonly unitCoordinates: UnitCoordinatesService,
     private readonly corporateAccess: CorporateAccessService,
     private readonly corporateEmployees: CorporateEmployeesService,
+    private readonly benefitPolicy: CorporateBenefitPolicyService,
     private readonly admin: AdminService,
     private readonly connectCheckout: ConnectCheckoutService,
     private readonly connectPlanChange: ConnectPlanChangeService,
@@ -296,6 +300,14 @@ export class PartnerService {
     }
 
     merged = await this.unitCoordinates.applyIfNeeded(current, merged);
+
+    if (merged.acafAssociate) {
+      const touchedAt = new Date().toISOString();
+      merged = {
+        ...merged,
+        acafAssociate: { ...merged.acafAssociate, partnerTouchedAt: touchedAt },
+      };
+    }
 
     const store = updateStore((s) => {
       const idx = s.units.findIndex((u) => u.id === unitId);
@@ -985,6 +997,38 @@ export class PartnerService {
     };
   }
 
+  async listConnectPlanQuotesForEnrollment(rawCode: string) {
+    const trimmed = rawCode.trim();
+    if (!trimmed) {
+      throw new BadRequestException('Informe o código de adesão.');
+    }
+    const company = await this.corporateAccess.findActiveByEnrollmentCode(trimmed);
+    if (!company) {
+      throw new BadRequestException('Código inválido ou expirado. Verifique com o RH da sua empresa.');
+    }
+    const subsidy = await this.benefitPolicy.resolveAmountForMonth(company.id, currentMonthKey());
+    const domain = getDomain() as {
+      connectPlans?: Array<{ id: string; name?: string; pricePerMonth?: number }>;
+    };
+    const plans =
+      domain.connectPlans?.map((plan) => {
+        const quote = resolveCorporateConnectPlanQuote(plan.id as ConnectPlanId, subsidy);
+        return {
+          id: quote.planId,
+          name: quote.planName,
+          catalogPrice: quote.catalogPrice,
+          companySubsidy: quote.subsidyAmount,
+          employeeCharge: quote.employeeCharge,
+        };
+      }) ?? [];
+    return {
+      companyId: company.id,
+      companyName: company.tradeName,
+      subsidyPerEmployee: subsidy,
+      plans,
+    };
+  }
+
   async validateConnectEnrollmentCode(rawCode: string, rawCpf?: string) {
     const trimmed = rawCode.trim();
     if (!trimmed) {
@@ -1002,11 +1046,15 @@ export class PartnerService {
       company.id,
       cpf,
     );
+    const policy = await this.benefitPolicy.getPolicySummary(company.id);
     return {
+      companyId: company.id,
       companyName: company.tradeName,
       code: company.enrollmentCode!,
       collaboratorName,
       collaboratorEmail: email,
+      benefitPerEmployee: policy.currentAmount,
+      benefitBounds: policy.bounds,
       hint: 'Código e CPF confirmados com o cadastro do RH.',
     };
   }

@@ -1,13 +1,13 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { getDomain } from '../partner/store';
 import { CompanyInvoice } from './company-invoice.entity';
 import { Company } from './company.entity';
+import { CorporateBenefitPolicyService } from './corporate-benefit-policy.service';
 import { CorporateEmployeesService } from './corporate-employees.service';
 import { CorporateInvoiceCheckoutService } from './corporate-invoice-checkout.service';
 import type { PublicInvoiceCheckout } from './corporate-invoice-checkout.service';
-import { currentMonthKey, getCorporateBenefitPerMonth } from './corporate-domain';
+import { currentMonthKey } from './corporate-domain';
 
 function isDuplicateInvoiceKeyError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
@@ -45,10 +45,14 @@ export class CorporateInvoicesService {
     private readonly invoices: Repository<CompanyInvoice>,
     private readonly employees: CorporateEmployeesService,
     private readonly checkout: CorporateInvoiceCheckoutService,
+    private readonly benefitPolicy: CorporateBenefitPolicyService,
   ) {}
 
-  private unitAmount(): number {
-    return getCorporateBenefitPerMonth(getDomain() as { corporateBenefitPerMonth?: number });
+  private isUnitAmountFrozen(existing: CompanyInvoice | null, monthKey: string): boolean {
+    if (!existing) return false;
+    if (monthKey < currentMonthKey()) return true;
+    if (existing.status === 'paid') return true;
+    return false;
   }
 
   private toDto(row: CompanyInvoice): InvoiceDto {
@@ -66,35 +70,81 @@ export class CorporateInvoicesService {
   private async billedTotalsForMonth(
     company: Company,
     monthKey: string,
+    existing: CompanyInvoice | null,
   ): Promise<{ billedEmployees: number; unitAmount: number; totalAmount: number }> {
-    const unitAmount = this.unitAmount();
+    const unitAmount = this.isUnitAmountFrozen(existing, monthKey)
+      ? Number(existing!.unitAmount)
+      : await this.benefitPolicy.resolveAmountForMonth(company.id, monthKey);
     const report = await this.employees.getEmployeesUsageReport(company.id, monthKey);
     const billedEmployees = report.rows.filter((r) => r.includedInMonthlyInvoice).length;
     const totalAmount = Math.round(billedEmployees * unitAmount * 100) / 100;
     return { billedEmployees, unitAmount, totalAmount };
   }
 
+  private isZeroCostInvoice(totalAmount: number, billedEmployees: number): boolean {
+    return totalAmount <= 0 || billedEmployees <= 0;
+  }
+
+  /** Mensalidade zerada: registra fatura quitada sem gateway (sem inadimplência). */
+  private applyInvoiceTotals(
+    inv: CompanyInvoice,
+    monthKey: string,
+    billedEmployees: number,
+    unitAmount: number,
+    totalAmount: number,
+  ): CompanyInvoice {
+    inv.activeEmployees = billedEmployees;
+    inv.unitAmount = unitAmount;
+    inv.totalAmount = totalAmount;
+
+    const zeroCost = this.isZeroCostInvoice(totalAmount, billedEmployees);
+    const settledViaGateway = Boolean(inv.asaasPaymentId?.trim());
+
+    if (zeroCost) {
+      inv.status = 'paid';
+      inv.paidAt = inv.paidAt ?? new Date();
+      return inv;
+    }
+
+    if (inv.status === 'paid' && !settledViaGateway && monthKey >= currentMonthKey()) {
+      inv.status = 'open';
+      inv.paidAt = null;
+    }
+
+    return inv;
+  }
+
+  /** Reconcilia faturas abertas com valor zero (ex.: após fechamento do mês sem colaboradores faturáveis). */
+  async reconcileOpenZeroInvoicesForCompany(company: Company): Promise<void> {
+    const openRows = await this.invoices.find({
+      where: { companyId: company.id, status: 'open' },
+    });
+    for (const row of openRows) {
+      await this.ensureInvoiceForCompany(company, row.monthKey);
+    }
+  }
+
   async ensureInvoiceForCompany(company: Company, monthKey = currentMonthKey()): Promise<CompanyInvoice> {
     let row = await this.invoices.findOne({ where: { companyId: company.id, monthKey } });
-    if (row?.status === 'paid') {
+    if (row?.status === 'paid' && row.asaasPaymentId?.trim()) {
       return row;
     }
 
     const { billedEmployees, unitAmount, totalAmount } = await this.billedTotalsForMonth(
       company,
       monthKey,
+      row,
     );
 
-    const applyTotals = (inv: CompanyInvoice): CompanyInvoice => {
-      inv.activeEmployees = billedEmployees;
-      inv.unitAmount = unitAmount;
-      inv.totalAmount = totalAmount;
-      return inv;
-    };
+    const applyTotals = (inv: CompanyInvoice): CompanyInvoice =>
+      this.applyInvoiceTotals(inv, monthKey, billedEmployees, unitAmount, totalAmount);
 
     if (row) {
       return this.invoices.save(applyTotals(row));
     }
+
+    const zeroCost = this.isZeroCostInvoice(totalAmount, billedEmployees);
+    const now = new Date();
 
     try {
       const created = this.invoices.create({
@@ -103,7 +153,8 @@ export class CorporateInvoicesService {
         activeEmployees: billedEmployees,
         unitAmount,
         totalAmount,
-        status: 'open',
+        status: zeroCost ? 'paid' : 'open',
+        paidAt: zeroCost ? now : null,
       });
       return await this.invoices.save(created);
     } catch (error) {

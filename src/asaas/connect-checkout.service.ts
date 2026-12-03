@@ -22,6 +22,7 @@ import {
   findConnectMember,
   findConnectMemberByUserId,
   findConnectSavedPaymentMethod,
+  getConnectMemberProfile,
   reconcileConnectMemberForPlatformUser,
   setConnectSavedPaymentMethodDefault,
   upsertConnectSavedPaymentMethod,
@@ -43,10 +44,14 @@ import {
   normalizeCpf,
   normalizeMobilePhone,
 } from '../users/person.utils';
+import { CorporateBenefitPolicyService } from '../corporate/corporate-benefit-policy.service';
+import { buildCorporatePlanPriceQuote } from '../corporate/connect-corporate-pricing';
+import { currentMonthKey } from '../corporate/corporate-domain';
 
 export type ConnectSubscriptionCheckoutInput = {
   holderName: string;
   connectPlanId: ConnectPlanId;
+  companyId?: string;
   companyName?: string;
   holderCpf?: string;
   holderEmail?: string;
@@ -87,6 +92,7 @@ export class ConnectCheckoutService {
     private readonly receivableFinance: ConnectFinanceReceivableService,
     @Inject(forwardRef(() => UsersService))
     private readonly usersService: UsersService,
+  private readonly benefitPolicy: CorporateBenefitPolicyService,
   ) {}
 
   async checkout(input: ConnectSubscriptionCheckoutInput): Promise<ConnectSubscriptionCheckoutResult> {
@@ -130,8 +136,26 @@ export class ConnectCheckoutService {
     }
 
     const plan = this.resolvePlan(input.connectPlanId);
-    const value = plan.pricePerMonth;
-    if (!(value > 0)) {
+    const catalogPrice = plan.pricePerMonth;
+    if (!(catalogPrice > 0)) {
+      throw new BadRequestException('Plano inválido ou sem valor configurado.');
+    }
+
+    let companyId = input.companyId?.trim() || '';
+    if (!companyId && input.companyName?.trim()) {
+      const company = await this.benefitPolicy.findCompanyByTradeName(input.companyName);
+      companyId = company?.id ?? '';
+    }
+
+    let value = catalogPrice;
+    let priceQuote = buildCorporatePlanPriceQuote(catalogPrice, 0);
+    if (companyId) {
+      const subsidy = await this.benefitPolicy.resolveAmountForMonth(companyId, currentMonthKey());
+      priceQuote = buildCorporatePlanPriceQuote(catalogPrice, subsidy);
+      value = priceQuote.employeeCharge;
+    }
+
+    if (!(value > 0) && !companyId) {
       throw new BadRequestException('Plano inválido ou sem valor configurado.');
     }
 
@@ -243,6 +267,35 @@ export class ConnectCheckoutService {
     }
     const linkedUser = await this.usersService.findById(platformUserId);
 
+    if (value <= 0 && companyId) {
+      upsertConnectSubscription({
+        holderName,
+        connectPlanId: input.connectPlanId,
+        active: true,
+        companyId,
+        companyName: input.companyName,
+        userId: platformUserId,
+        holderCpf: cpfCnpj.length === 11 ? cpfCnpj : undefined,
+        holderEmail: email,
+        holderPhone: phone,
+        corporateSubsidyPerMonth: priceQuote.subsidyAmount,
+        employeeChargePerMonth: priceQuote.employeeCharge,
+        planReferencePricePerMonth: priceQuote.catalogPrice,
+      });
+      const profile = getConnectMemberProfile(holderName);
+      if (!profile) throw new BadRequestException('Não foi possível ativar o plano corporativo.');
+      return {
+        profile,
+        gateway: {
+          customerId: '',
+          subscriptionId: '',
+          firstPaymentId: null,
+          firstPaymentStatus: 'CORPORATE_FULL_COVERAGE',
+          cardLastFour: '',
+        },
+      };
+    }
+
     let customerId: string;
     if (savedCheckout?.member) {
       customerId = await resolveConnectAsaasCustomerId(
@@ -334,6 +387,7 @@ export class ConnectCheckoutService {
       holderName,
       connectPlanId: input.connectPlanId,
       active: true,
+      companyId: companyId || undefined,
       companyName: input.companyName,
       asaasCustomerId: customerId,
       asaasSubscriptionId: subscription.id,
@@ -342,6 +396,9 @@ export class ConnectCheckoutService {
       holderCpf: cpfCnpj.length === 11 ? cpfCnpj : undefined,
       holderEmail: email,
       holderPhone: phone,
+      corporateSubsidyPerMonth: priceQuote.subsidyAmount,
+      employeeChargePerMonth: priceQuote.employeeCharge,
+      planReferencePricePerMonth: priceQuote.catalogPrice,
     });
 
     let profileWithCards: ConnectMemberProfile;

@@ -30,7 +30,7 @@ import { UsersService } from './users.service';
       Company,
     ]),
     AccessControlModule,
-    AssociationsModule,
+    forwardRef(() => AssociationsModule),
     StorageModule,
     forwardRef(() => AsaasModule),
   ],

@@ -36,7 +36,7 @@ import { FinanceModule } from '../finance/finance.module';
   imports: [
     forwardRef(() => AsaasModule),
     forwardRef(() => FinanceModule),
-    AssociationsModule,
+    forwardRef(() => AssociationsModule),
     forwardRef(() => PartnerAuthModule),
     MemberAuthModule,
     TypeOrmModule.forFeature([
@@ -69,6 +69,11 @@ import { FinanceModule } from '../finance/finance.module';
     AssociateRepasseDailyScheduler,
     AssociateStoreMigrationService,
   ],
-  exports: [UnitScheduleService, PartnerStorePersistenceService, AdminService],
+  exports: [
+    UnitScheduleService,
+    PartnerStorePersistenceService,
+    AdminService,
+    UnitCoordinatesService,
+  ],
 })
 export class PartnerModule {}

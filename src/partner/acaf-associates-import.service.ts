@@ -15,6 +15,7 @@ import { normalizeWeeklySchedule } from './weeklySchedule';
 import { UnitCoordinatesService } from './unit-coordinates.service';
 import { AssociationsService } from '../associations/associations.service';
 import { isImportedAssociateMeta } from './associate-meta';
+import { findUnitForAcafCnpj as findUnitForAcafImport, unitIdForAcafCnpj as unitIdForCnpj } from './acaf-associate-cnpj';
 
 export type AcafAssociatesImportOptions = {
   /** Slug do agrupador (`associations.slug`); padrão `acaf`. */
@@ -66,21 +67,6 @@ function slugifyTradeNameForNetworkId(tradeName: string, legalName: string): str
 /** Rede agrupadora: várias unidades (CNPJs) sob o mesmo nome fantasia. */
 function networkIdForAcafGroup(tradeName: string, legalName: string): string {
   return `net_acaf_grp_${slugifyTradeNameForNetworkId(tradeName, legalName)}`;
-}
-
-function unitIdForCnpj(cnpj: string): string {
-  return `g_acaf_${cnpj}`;
-}
-
-/**
- * Resolve a unidade deste CNPJ: primeiro por metadado da importação, depois pelo id canônico `g_acaf_{cnpj}`.
- * Evita duplicar unidades quando já existe registro criado manualmente ou por fluxo antigo sem `acafAssociate`.
- */
-function findUnitForAcafImport(store: ApiStore, cnpj: string): GymUnit | undefined {
-  const byMeta = store.units.find((unit) => unit.acafAssociate?.cnpj === cnpj);
-  if (byMeta) return byMeta;
-  const canonicalId = unitIdForCnpj(cnpj);
-  return store.units.find((unit) => unit.id === canonicalId);
 }
 
 function ensureAcafGroupNetwork(

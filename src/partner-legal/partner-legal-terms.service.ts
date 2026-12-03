@@ -7,10 +7,19 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { Repository } from 'typeorm';
+import { CorporateAccessService } from '../corporate/corporate-access.service';
 import { loadStore } from '../partner/store';
 import { UsersService } from '../users/users.service';
 import { isValidCpf, normalizeCpf } from '../users/person.utils';
-import { PARTNER_LEGAL_SLUG_ONBOARDING } from './partner-legal.constants';
+import { buildCorporateOnboardingLegalContext, renderCorporateLegalTemplate } from './corporate-legal-template';
+import {
+  DEFAULT_CORPORATE_ONBOARDING_CONTRACT_HTML,
+  DEFAULT_CORPORATE_ONBOARDING_CONTRACT_TITLE,
+  corporateLegalVariableCatalog,
+  sampleCorporateLegalVariables,
+} from './corporate-legal-template.variables';
+import { CorporateTermsAcceptance } from './corporate-terms-acceptance.entity';
+import { CORPORATE_LEGAL_SLUG_ONBOARDING, PARTNER_LEGAL_SLUG_ONBOARDING } from './partner-legal.constants';
 import {
   DEFAULT_CUSTOM_DOCUMENT_HTML,
   DEFAULT_CUSTOM_DOCUMENT_TITLE,
@@ -77,6 +86,8 @@ const DOCUMENT_SLUG_PATTERN = /^[a-z][a-z0-9_-]{1,63}$/;
 
 const DEFAULT_ONBOARDING_TITLE = DEFAULT_ONBOARDING_CONTRACT_TITLE;
 const DEFAULT_ONBOARDING_HTML = DEFAULT_ONBOARDING_CONTRACT_HTML;
+const DEFAULT_CORPORATE_ONBOARDING_TITLE = DEFAULT_CORPORATE_ONBOARDING_CONTRACT_TITLE;
+const DEFAULT_CORPORATE_ONBOARDING_HTML = DEFAULT_CORPORATE_ONBOARDING_CONTRACT_HTML;
 const MAX_SIGNATURE_IMAGE_CHARS = 500_000;
 
 function requestMeta(req?: Request): { ipAddress: string | null; userAgent: string | null } {
@@ -98,11 +109,15 @@ export class PartnerLegalTermsService implements OnModuleInit {
     private readonly documents: Repository<PartnerLegalDocument>,
     @InjectRepository(PartnerTermsAcceptance)
     private readonly acceptances: Repository<PartnerTermsAcceptance>,
+    @InjectRepository(CorporateTermsAcceptance)
+    private readonly corporateAcceptances: Repository<CorporateTermsAcceptance>,
     private readonly users: UsersService,
+    private readonly corporateAccess: CorporateAccessService,
   ) {}
 
   async onModuleInit(): Promise<void> {
     await this.ensureSeedOnboardingDocument();
+    await this.ensureSeedCorporateOnboardingDocument();
   }
 
   private async ensureSeedOnboardingDocument(): Promise<void> {
@@ -120,6 +135,29 @@ export class PartnerLegalTermsService implements OnModuleInit {
         slug: PARTNER_LEGAL_SLUG_ONBOARDING,
         title: DEFAULT_ONBOARDING_TITLE,
         contentHtml: DEFAULT_ONBOARDING_HTML,
+        version: 1,
+        publishedAt: now,
+        active: true,
+        effectiveAt: now,
+      }),
+    );
+  }
+
+  private async ensureSeedCorporateOnboardingDocument(): Promise<void> {
+    const existing = await this.documents.findOne({
+      where: { slug: CORPORATE_LEGAL_SLUG_ONBOARDING, active: true },
+    });
+    if (existing?.publishedAt) return;
+
+    const any = await this.documents.count({ where: { slug: CORPORATE_LEGAL_SLUG_ONBOARDING } });
+    if (any > 0) return;
+
+    const now = new Date();
+    await this.documents.save(
+      this.documents.create({
+        slug: CORPORATE_LEGAL_SLUG_ONBOARDING,
+        title: DEFAULT_CORPORATE_ONBOARDING_TITLE,
+        contentHtml: DEFAULT_CORPORATE_ONBOARDING_HTML,
         version: 1,
         publishedAt: now,
         active: true,
@@ -163,7 +201,8 @@ export class PartnerLegalTermsService implements OnModuleInit {
   }
 
   previewTemplateRender(contentHtml: string): { contentHtml: string } {
-    const rendered = renderPartnerLegalTemplate(contentHtml.trim(), samplePartnerLegalVariables());
+    const variables = { ...samplePartnerLegalVariables(), ...sampleCorporateLegalVariables() };
+    const rendered = renderPartnerLegalTemplate(contentHtml.trim(), variables);
     return { contentHtml: rendered };
   }
 
@@ -208,9 +247,18 @@ export class PartnerLegalTermsService implements OnModuleInit {
       types.push(this.toAdminType(slug, doc));
     }
 
+    const seenVars = new Set<string>();
+    const variables = [...partnerLegalVariableCatalog(), ...corporateLegalVariableCatalog()].filter(
+      (row) => {
+        if (seenVars.has(row.key)) return false;
+        seenVars.add(row.key);
+        return true;
+      },
+    );
+
     return {
       types,
-      variables: partnerLegalVariableCatalog(),
+      variables,
     };
   }
 
@@ -404,6 +452,129 @@ export class PartnerLegalTermsService implements OnModuleInit {
     );
 
     return this.getAcceptanceStatus(partnerUserId, networkId, slug);
+  }
+
+  private async managerUserForRender(corporateUserId: string) {
+    const user = await this.users.findById(corporateUserId);
+    if (!user) return null;
+    const safe = this.users.toSafeUser(user);
+    return { name: safe.name, email: safe.email, cpf: safe.cpf };
+  }
+
+  async renderCorporateOnboardingTermsForManager(
+    corporateUserId: string,
+    companyId: string,
+  ): Promise<PartnerLegalDocumentPublic> {
+    const published = await this.getPublishedDocument(CORPORATE_LEGAL_SLUG_ONBOARDING);
+    if (!published?.publishedAt) {
+      throw new NotFoundException('Contrato não encontrado ou ainda não publicado.');
+    }
+    const company = await this.corporateAccess.findCompanyById(companyId.trim());
+    if (!company) throw new NotFoundException('Empresa não encontrada.');
+    const managerUser = await this.managerUserForRender(corporateUserId);
+    const vars = buildCorporateOnboardingLegalContext({
+      company,
+      managerUser,
+      document: published,
+    });
+    const contentHtml = renderCorporateLegalTemplate(published.contentHtml, vars);
+    return this.toPublic(published, contentHtml);
+  }
+
+  async getCorporateAcceptanceStatus(
+    corporateUserId: string,
+    companyId: string,
+    slug: string,
+  ): Promise<PartnerTermsAcceptanceStatus> {
+    const published = await this.getPublishedDocument(slug);
+    if (!published?.publishedAt) {
+      return {
+        slug,
+        required: false,
+        accepted: true,
+        currentVersion: null,
+        acceptedVersion: null,
+        documentId: null,
+      };
+    }
+
+    const acceptance = await this.corporateAcceptances.findOne({
+      where: {
+        corporateUserId,
+        companyId: companyId.trim(),
+        documentId: published.id,
+      },
+    });
+
+    return {
+      slug,
+      required: true,
+      accepted: Boolean(acceptance),
+      currentVersion: published.version,
+      acceptedVersion: acceptance?.version ?? null,
+      documentId: published.id,
+    };
+  }
+
+  async acceptCorporateCurrentTerms(
+    corporateUserId: string,
+    companyId: string,
+    slug: string,
+    body: PartnerOnboardingTermsAcceptBody,
+    req?: Request,
+  ): Promise<PartnerTermsAcceptanceStatus> {
+    const published = await this.getPublishedDocument(slug);
+    if (!published?.publishedAt) {
+      throw new BadRequestException('Não há contrato publicado para aceite.');
+    }
+
+    const trimmedCompanyId = companyId.trim();
+    const existing = await this.corporateAcceptances.findOne({
+      where: { corporateUserId, companyId: trimmedCompanyId, documentId: published.id },
+    });
+    if (existing) {
+      return this.getCorporateAcceptanceStatus(corporateUserId, trimmedCompanyId, slug);
+    }
+
+    const company = await this.corporateAccess.findCompanyById(trimmedCompanyId);
+    if (!company) throw new NotFoundException('Empresa não encontrada.');
+
+    const signature = this.validateSignatureBody(body);
+    const acceptedAt = new Date();
+    const managerUser = await this.managerUserForRender(corporateUserId);
+    const vars = buildCorporateOnboardingLegalContext({
+      company,
+      managerUser,
+      document: published,
+      signature: {
+        signedName: signature.signedName,
+        signedDocument: signature.signedDocument,
+        signedAt: acceptedAt,
+      },
+    });
+    let renderedHtmlSnapshot = renderCorporateLegalTemplate(published.contentHtml, vars);
+    if (signature.signatureImageBase64) {
+      renderedHtmlSnapshot += `<p class="corporate-signature-image"><img src="${signature.signatureImageBase64}" alt="Assinatura" style="max-width:280px;height:auto" /></p>`;
+    }
+
+    const { ipAddress, userAgent } = requestMeta(req);
+    await this.corporateAcceptances.save(
+      this.corporateAcceptances.create({
+        corporateUserId,
+        companyId: trimmedCompanyId,
+        slug: published.slug,
+        documentId: published.id,
+        version: published.version,
+        ipAddress,
+        userAgent,
+        signedName: signature.signedName,
+        signedDocument: signature.signedDocument,
+        signatureImageBase64: signature.signatureImageBase64,
+        renderedHtmlSnapshot,
+      }),
+    );
+
+    return this.getCorporateAcceptanceStatus(corporateUserId, trimmedCompanyId, slug);
   }
 
   async listVersions(slug: string): Promise<PartnerLegalDocument[]> {

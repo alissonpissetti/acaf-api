@@ -213,7 +213,11 @@ export function upsertConnectSubscription(input: {
   holderName: string;
   connectPlanId: ConnectPlanId;
   active?: boolean;
+  companyId?: string;
   companyName?: string;
+  corporateSubsidyPerMonth?: number;
+  employeeChargePerMonth?: number;
+  planReferencePricePerMonth?: number;
   asaasCustomerId?: string;
   asaasSubscriptionId?: string;
   cardLastFour?: string;
@@ -245,7 +249,17 @@ export function upsertConnectSubscription(input: {
       primaryChosenAt: existing?.primaryChosenAt ?? null,
       primaryFirstCheckInAt: existing?.primaryFirstCheckInAt ?? null,
       primaryCheckInsSinceFirst: existing?.primaryCheckInsSinceFirst ?? 0,
+      companyId: input.companyId?.trim() || existing?.companyId,
       companyName: input.companyName?.trim() || existing?.companyName,
+      corporateSubsidyPerMonth:
+        input.corporateSubsidyPerMonth ?? existing?.corporateSubsidyPerMonth,
+      corporateBenefitPerMonth:
+        input.corporateSubsidyPerMonth ??
+        existing?.corporateBenefitPerMonth ??
+        existing?.corporateSubsidyPerMonth,
+      employeeChargePerMonth: input.employeeChargePerMonth ?? existing?.employeeChargePerMonth,
+      planReferencePricePerMonth:
+        input.planReferencePricePerMonth ?? existing?.planReferencePricePerMonth,
       asaasCustomerId: input.asaasCustomerId ?? existing?.asaasCustomerId,
       asaasSubscriptionId: input.asaasSubscriptionId ?? existing?.asaasSubscriptionId,
       cardLastFour: input.cardLastFour ?? existing?.cardLastFour,
@@ -705,7 +719,12 @@ export function syncConnectMemberStudent(store: ApiStore, member: ConnectMemberR
     email: resolvedEmail ?? '',
     channel: 'connect_primary',
     connectPlanId: member.connectPlanId,
-    corporateBenefitPerMonth: CORPORATE_BENEFIT_PER_MONTH,
+    corporateBenefitPerMonth:
+      member.corporateSubsidyPerMonth ??
+      member.corporateBenefitPerMonth ??
+      CORPORATE_BENEFIT_PER_MONTH,
+    employeeChargePerMonth: member.employeeChargePerMonth,
+    planReferencePricePerMonth: member.planReferencePricePerMonth,
     companyName: member.companyName,
     checkInsThisMonth: 0,
     lastVisit: '—',

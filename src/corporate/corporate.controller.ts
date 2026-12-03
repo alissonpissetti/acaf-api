@@ -24,6 +24,8 @@ import {
 import type { PublicInvoiceCheckoutCreditCardBody } from './corporate-invoice-checkout.service';
 import { CorporateJwtAuthGuard } from '../corporate-auth/corporate-jwt-auth.guard';
 import { currentMonthKey } from './corporate-domain';
+import { CorporateBenefitPolicyService } from './corporate-benefit-policy.service';
+import { CorporateBenefitAsaasSyncService } from './corporate-benefit-asaas-sync.service';
 
 type CorpRequest = Request & {
   user: { userId: string; companyIds: string[]; companyId: string };
@@ -39,6 +41,8 @@ export class CorporateController {
     private readonly invoices: CorporateInvoicesService,
     private readonly companies: CorporateCompaniesService,
     private readonly paymentMethods: CorporateCompanyPaymentService,
+    private readonly benefitPolicy: CorporateBenefitPolicyService,
+    private readonly benefitAsaasSync: CorporateBenefitAsaasSyncService,
   ) {}
 
   private clientIp(req: Request): string {
@@ -61,6 +65,48 @@ export class CorporateController {
   async getEnrollmentCode(@Req() req: CorpRequest) {
     const company = await this.companyFromReq(req);
     return this.employees.getEnrollmentCode(company);
+  }
+
+  @Get('benefit-policy')
+  @UseGuards(CorporateJwtAuthGuard)
+  async getBenefitPolicy(@Req() req: CorpRequest) {
+    const company = await this.companyFromReq(req);
+    return this.benefitPolicy.getPolicySummary(company.id);
+  }
+
+  @Post('benefit-schedule')
+  @UseGuards(CorporateJwtAuthGuard)
+  async createBenefitSchedule(
+    @Req() req: CorpRequest,
+    @Body() body: { effectiveMonth: string; amountPerEmployee: number },
+  ) {
+    const company = await this.companyFromReq(req);
+    const effectiveMonth = String(body.effectiveMonth ?? '').trim();
+    const amountPerEmployee = Number(body.amountPerEmployee);
+    if (!effectiveMonth) {
+      throw new BadRequestException('Informe a competência de início (AAAA-MM).');
+    }
+    if (!Number.isFinite(amountPerEmployee)) {
+      throw new BadRequestException('Informe o valor por colaborador.');
+    }
+    const row = await this.benefitPolicy.createSchedule(
+      company.id,
+      effectiveMonth,
+      amountPerEmployee,
+      req.user.userId,
+    );
+    await this.benefitAsaasSync.syncCompanyMembersAfterPolicyChange(company.id, effectiveMonth);
+    const summary = await this.benefitPolicy.getPolicySummary(company.id);
+    return {
+      ok: true,
+      schedule: {
+        id: row.id,
+        effectiveMonth: row.effectiveMonth,
+        amountPerEmployee: Number(row.amountPerEmployee),
+        createdAt: row.createdAt.toISOString(),
+      },
+      policy: summary,
+    };
   }
 
   @Get('employees')

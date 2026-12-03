@@ -10,6 +10,8 @@ type CorporateJwtPayload = {
   email: string;
   aud?: string;
   companyId?: string;
+  /** Sessão temporária pós-onboarding (empresa ainda pendente). */
+  onboarding?: boolean;
 };
 
 @Injectable()
@@ -36,7 +38,10 @@ export class CorporateJwtStrategy extends PassportStrategy(Strategy, 'corporate-
       throw new UnauthorizedException('Sessão inválida.');
     }
 
-    const companyIds = await this.access.listActiveCompanyIdsForUser(user.id);
+    let companyIds = await this.access.listActiveCompanyIdsForUser(user.id);
+    if (!companyIds.length && payload.onboarding === true) {
+      companyIds = await this.access.listCompanyIdsForUser(user.id);
+    }
     const companyId =
       payload.companyId && companyIds.includes(payload.companyId)
         ? payload.companyId

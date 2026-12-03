@@ -32,7 +32,8 @@ import { CompanyEmployee, type CompanyEmployeeStatus } from './company-employee.
 import { CompanyInvite } from './company-invite.entity';
 import { CompanyInvoice } from './company-invoice.entity';
 import { Company } from './company.entity';
-import { currentMonthKey, getCorporateBenefitPerMonth } from './corporate-domain';
+import { CorporateBenefitPolicyService } from './corporate-benefit-policy.service';
+import { currentMonthKey } from './corporate-domain';
 import {
   buildCorporateOnboardingShare,
   type CorporateOnboardingShare,
@@ -142,7 +143,17 @@ export class CorporateEmployeesService {
     private readonly mail: MailService,
     private readonly sms: SmsService,
     private readonly config: ConfigService,
+    private readonly benefitPolicy: CorporateBenefitPolicyService,
   ) {}
+
+  private async resolveUnitAmount(
+    companyId: string,
+    monthKey: string,
+    invoiceRow: CompanyInvoice | null,
+  ): Promise<number> {
+    if (invoiceRow) return Number(invoiceRow.unitAmount);
+    return this.benefitPolicy.resolveAmountForMonth(companyId, monthKey);
+  }
 
   private onboardingShareFor(company: Company, enrollmentCode: string): CorporateOnboardingShare {
     return buildCorporateOnboardingShare(
@@ -375,9 +386,7 @@ export class CorporateEmployeesService {
     if (!filtered.cpf && row.user.cpf) {
       filtered.cpf = formatCpf(row.user.cpf);
     }
-    const unitAmount = inv
-      ? Number(inv.unitAmount)
-      : getCorporateBenefitPerMonth(getDomain() as { corporateBenefitPerMonth?: number });
+    const unitAmount = await this.resolveUnitAmount(companyId, mk, inv);
     const connectDays = this.distinctVisitDaysInMonth(filtered.checkIns, mk, 'connect_member');
     const dailyDays = this.distinctVisitDaysInMonth(filtered.checkIns, mk, 'daily_pass');
     const line = this.invoiceLineForEmployee(row.status, unitAmount, {
@@ -462,9 +471,7 @@ export class CorporateEmployeesService {
     const invoiceRow = await this.companyInvoices.findOne({
       where: { companyId: company.id, monthKey: mk },
     });
-    const unitAmount = invoiceRow
-      ? Number(invoiceRow.unitAmount)
-      : getCorporateBenefitPerMonth(getDomain() as { corporateBenefitPerMonth?: number });
+    const unitAmount = await this.resolveUnitAmount(company.id, mk, invoiceRow);
     const billedEmployeeCount = invoiceRow?.activeEmployees ?? 0;
     const invoiceTotalAmount = invoiceRow ? Number(invoiceRow.totalAmount) : 0;
 
@@ -622,9 +629,7 @@ export class CorporateEmployeesService {
     const invoiceRow = await this.companyInvoices.findOne({
       where: { companyId: company.id, monthKey },
     });
-    const unitAmount = invoiceRow
-      ? Number(invoiceRow.unitAmount)
-      : getCorporateBenefitPerMonth(getDomain() as { corporateBenefitPerMonth?: number });
+    const unitAmount = await this.resolveUnitAmount(company.id, monthKey, invoiceRow);
 
     const actives = await this.employees.find({
       where: { companyId, status: 'active' },

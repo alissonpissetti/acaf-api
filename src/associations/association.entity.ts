@@ -30,6 +30,26 @@ export class Association {
   @Column({ name: 'sort_order', type: 'int', default: 0 })
   sortOrder: number;
 
+  @Column({
+    name: 'member_consult_api_base_url',
+    type: 'varchar',
+    length: 500,
+    nullable: true,
+  })
+  memberConsultApiBaseUrl: string | null;
+
+  @Column({ name: 'member_consult_api_key', type: 'text', nullable: true })
+  memberConsultApiKey: string | null;
+
+  @Column({ name: 'member_consult_auto_sync_enabled', type: 'boolean', default: false })
+  memberConsultAutoSyncEnabled: boolean;
+
+  @Column({ name: 'member_consult_auto_sync_last_run_at', type: 'datetime', nullable: true })
+  memberConsultAutoSyncLastRunAt: Date | null;
+
+  @Column({ name: 'member_consult_auto_sync_last_summary', type: 'text', nullable: true })
+  memberConsultAutoSyncLastSummary: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

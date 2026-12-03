@@ -1,7 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { LessThan, Repository } from 'typeorm';
-import { getDomain } from '../partner/store';
 import type { ConnectPlanId } from '../partner/types';
 import { resolveConnectPlanQuote, roundMoney } from '../partner/connect-plan-pricing';
 import { CorporateAccessService } from './corporate-access.service';
@@ -11,7 +10,8 @@ import {
   type EmployeesUsageReport,
   type PlanUsageInMonth,
 } from './corporate-employees.service';
-import { currentMonthKey, getCorporateBenefitPerMonth } from './corporate-domain';
+import { CorporateInvoicesService } from './corporate-invoices.service';
+import { currentMonthKey } from './corporate-domain';
 
 export type MonthlyStatementListItem = {
   monthKey: string;
@@ -51,6 +51,7 @@ export class CorporateMonthlyStatementsService {
     private readonly invoices: Repository<CompanyInvoice>,
     private readonly access: CorporateAccessService,
     private readonly employees: CorporateEmployeesService,
+    private readonly corporateInvoices: CorporateInvoicesService,
   ) {}
 
   private assertValidMonthKey(monthKey: string): void {
@@ -118,6 +119,8 @@ export class CorporateMonthlyStatementsService {
     const company = await this.access.findCompanyById(companyId);
     if (!company) throw new NotFoundException('Empresa não encontrada.');
 
+    await this.corporateInvoices.reconcileOpenZeroInvoicesForCompany(company);
+
     const current = currentMonthKey();
     const rows = await this.invoices.find({
       where: { companyId: company.id, monthKey: LessThan(current) },
@@ -132,17 +135,13 @@ export class CorporateMonthlyStatementsService {
     const company = await this.access.findCompanyById(companyId);
     if (!company) throw new NotFoundException('Empresa não encontrada.');
 
-    const row = await this.invoices.findOne({
-      where: { companyId: company.id, monthKey },
-    });
+    const row = await this.corporateInvoices.ensureInvoiceForCompany(company, monthKey);
     if (!row) {
       throw new NotFoundException('Extrato não encontrado para este mês.');
     }
 
     const usage = await this.employees.getEmployeesUsageReport(company.id, monthKey);
-    const corporateBenefitPerMonth = getCorporateBenefitPerMonth(
-      getDomain() as { corporateBenefitPerMonth?: number },
-    );
+    const corporateBenefitPerMonth = Number(row.unitAmount);
     const byPlan = this.planBillingRows(usage, corporateBenefitPerMonth);
     const estimatedEmployeeSubscriptionTotal = roundMoney(
       byPlan.reduce((sum, p) => sum + p.estimatedEmployeeAmount, 0),

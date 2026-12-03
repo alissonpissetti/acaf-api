@@ -23,9 +23,11 @@ import { AsaasWebhookController } from './asaas-webhook.controller';
 import { ConnectFinanceAdminController } from './connect-finance-admin.controller';
 import { CorporateInvoiceFinanceAdminController } from './corporate-invoice-finance-admin.controller';
 import { ConnectTransactionBackfillService } from './connect-transaction-backfill.service';
+import { CorporateModule } from '../corporate/corporate.module';
 
 @Module({
   imports: [
+    forwardRef(() => CorporateModule),
     AccessControlModule,
     TypeOrmModule.forFeature([
       AccountReceivable,

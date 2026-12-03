@@ -46,6 +46,26 @@ export class Company {
   @Column({ name: 'manager_onboarding_invite_expires_at', type: 'datetime', nullable: true })
   managerOnboardingInviteExpiresAt: Date | null;
 
+  /** Piso de repasse mensal por colaborador (admin). */
+  @Column({
+    name: 'benefit_subsidy_min',
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+  })
+  benefitSubsidyMin: number | null;
+
+  /** Teto de repasse mensal por colaborador (admin). */
+  @Column({
+    name: 'benefit_subsidy_max',
+    type: 'decimal',
+    precision: 10,
+    scale: 2,
+    nullable: true,
+  })
+  benefitSubsidyMax: number | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

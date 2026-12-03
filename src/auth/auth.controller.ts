@@ -14,13 +14,13 @@ export class AuthController {
   constructor(private readonly auth: AuthService) {}
 
   @Post('login')
-  login(@Body() body: { email?: string; password?: string }) {
+  login(@Req() req: AuthRequest, @Body() body: { email?: string; password?: string }) {
     const email = body.email?.trim();
     const password = body.password ?? '';
     if (!email) {
       throw new BadRequestException('Informe o e-mail.');
     }
-    return this.auth.login(email, password);
+    return this.auth.login(email, password, req);
   }
 
   @Post('otp/request')
@@ -29,8 +29,8 @@ export class AuthController {
   }
 
   @Post('otp/login')
-  loginWithOtp(@Body() body: { mobilePhone: string; code: string }) {
-    return this.auth.loginWithOtp(body.mobilePhone, body.code);
+  loginWithOtp(@Req() req: AuthRequest, @Body() body: { mobilePhone: string; code: string }) {
+    return this.auth.loginWithOtp(body.mobilePhone, body.code, req);
   }
 
   @Post('password/reset')

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { AccessControlModule } from '../access-control/access-control.module';
+import { AssociationPortalAccessLogModule } from '../associations/association-portal-access-log.module';
 import { AssociationsModule } from '../associations/associations.module';
 import { PartnerModule } from '../partner/partner.module';
 import { UsersModule } from '../users/users.module';
@@ -10,7 +11,14 @@ import { AcafAssociationService } from './acaf-association.service';
 import { ProjectTasksModule } from '../project-tasks/project-tasks.module';
 
 @Module({
-  imports: [PartnerModule, AccessControlModule, AssociationsModule, UsersModule, ProjectTasksModule],
+  imports: [
+    PartnerModule,
+    AccessControlModule,
+    AssociationsModule,
+    AssociationPortalAccessLogModule,
+    UsersModule,
+    ProjectTasksModule,
+  ],
   controllers: [AcafAssociationController, AssociationPortalController],
   providers: [AssociationPortalService, AcafAssociationService],
 })
