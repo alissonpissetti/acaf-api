@@ -1,9 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Company } from '../corporate/company.entity';
+import { buildCorporateCommercialSummaryVariables } from './corporate-commercial-summary';
 
 /**
  * Catálogo de variáveis do contrato B2B (onboarding corporativo).
- * Use no HTML do admin como `{{nomeDaVariavel}}`.
+ * Use no HTML do admin como `{{nomeDaVariavel}}` (mesmas chaves listadas em Operação → Documentos).
+ *
+ * Assinatura: {{signedName}}, {{signedDocument}} (CPF), {{signedAt}} — na prévia do onboarding
+ * são preenchidos com o gestor logado até a assinatura eletrônica confirmar os valores finais.
  */
 export const CORPORATE_LEGAL_VARIABLE_KEYS = [
   'almLegalName',
@@ -31,6 +36,22 @@ export const CORPORATE_LEGAL_VARIABLE_KEYS = [
   'signedName',
   'signedDocument',
   'signedAt',
+  'summaryPlanProduct',
+  'summaryBeneficiaryCount',
+  'summaryMonthlyAmountPerBeneficiary',
+  'summaryCompanySubsidy',
+  'summaryBeneficiaryCopay',
+  'summaryBillingCycle',
+  'summaryDueDay',
+  'summaryDepositGuarantee',
+  'summaryFinancialExposureLimit',
+  'summaryCurePeriod',
+  'summaryBeneficiarySuspension',
+  'summaryTerminationForDefault',
+  'summaryNotificationChannel',
+  'summaryContractDuration',
+  'summaryEarlyTerminationFee',
+  'summaryAcafRole',
 ] as const;
 
 export type CorporateLegalVariableKey = (typeof CORPORATE_LEGAL_VARIABLE_KEYS)[number];
@@ -63,6 +84,22 @@ export const CORPORATE_LEGAL_VARIABLE_HINTS: Record<CorporateLegalVariableKey, s
   signedName: 'Preenchido na assinatura',
   signedDocument: 'CPF na assinatura',
   signedAt: 'Data da assinatura',
+  summaryPlanProduct: 'Quadro-resumo: plano/produto',
+  summaryBeneficiaryCount: 'Quadro-resumo: quantidade inicial de beneficiários',
+  summaryMonthlyAmountPerBeneficiary: 'Quadro-resumo: valor por beneficiário/mês',
+  summaryCompanySubsidy: 'Quadro-resumo: subsídio/repasse da empresa',
+  summaryBeneficiaryCopay: 'Quadro-resumo: coparticipação do beneficiário',
+  summaryBillingCycle: 'Quadro-resumo: ciclo de faturamento',
+  summaryDueDay: 'Quadro-resumo: dia de vencimento',
+  summaryDepositGuarantee: 'Quadro-resumo: caução/garantia',
+  summaryFinancialExposureLimit: 'Quadro-resumo: limite de exposição financeira',
+  summaryCurePeriod: 'Quadro-resumo: prazo de cura antes da suspensão',
+  summaryBeneficiarySuspension: 'Quadro-resumo: suspensão dos beneficiários',
+  summaryTerminationForDefault: 'Quadro-resumo: rescisão por inadimplemento',
+  summaryNotificationChannel: 'Quadro-resumo: canal formal de notificações',
+  summaryContractDuration: 'Quadro-resumo: prazo de vigência',
+  summaryEarlyTerminationFee: 'Quadro-resumo: multa por rescisão antecipada',
+  summaryAcafRole: 'Quadro-resumo: natureza da participação ACAF',
 };
 
 export function corporateLegalVariableCatalog(): Array<{ key: CorporateLegalVariableKey; hint: string }> {
@@ -90,6 +127,19 @@ export function sampleCorporateLegalVariables(): CorporateLegalTemplateVariables
   const now = new Date();
   const month = now.toLocaleDateString('pt-BR', { month: 'long' });
   const year = String(now.getFullYear());
+  const sampleCompany = {
+    legalName: 'EMPRESA EXEMPLO LTDA',
+    tradeName: 'Empresa Exemplo',
+    email: 'rh@empresaexemplo.com.br',
+    phone: '(11) 98765-4321',
+  } as Company;
+  const summary = buildCorporateCommercialSummaryVariables(sampleCompany, {
+    beneficiaryCount: 120,
+    amountPerBeneficiary: 44.9,
+    subsidyMin: 10,
+    subsidyMax: 300,
+  });
+
   return {
     almLegalName: ALM_CONTRACTOR_LEGAL_NAME,
     almCnpj: ALM_CONTRACTOR_CNPJ,
@@ -124,5 +174,6 @@ export function sampleCorporateLegalVariables(): CorporateLegalTemplateVariables
       month: 'long',
       year: 'numeric',
     }),
+    ...summary,
   };
 }

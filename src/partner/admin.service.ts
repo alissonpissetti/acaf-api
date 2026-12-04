@@ -6,10 +6,10 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
+import { CashEntryStatus } from '../finance/cash-entry.types';
 import { CommercialLead } from '../commercial/commercial-lead.entity';
 import { AccountPayable } from '../finance/account-payable.entity';
 import { AccountReceivable } from '../finance/account-receivable.entity';
-import { CashEntryStatus } from '../finance/cash-entry.types';
 import { Supplier } from '../finance/supplier.entity';
 import { NextcloudService } from '../storage/nextcloud.service';
 import { PartnerAccessService } from '../platform-users/partner-access.service';
@@ -22,7 +22,9 @@ import { CorporateMonthlyStatementsService } from '../corporate/corporate-monthl
 import { CorporateInvoiceCheckoutService } from '../corporate/corporate-invoice-checkout.service';
 import { PayerMembershipFeeStatementService } from '../finance/payer-membership-fee-statement.service';
 import type { Company, CompanyStatus } from '../corporate/company.entity';
+import { buildCompanyDeletionMeta } from '../corporate/company-deletion';
 import { CompanyInvoice } from '../corporate/company-invoice.entity';
+import { CorporateTermsAcceptance } from '../partner-legal/corporate-terms-acceptance.entity';
 import {
   normalizeCheckInMaxRadiusKmInput,
   normalizeGymSwitchMinCheckinsAtUnitInput,
@@ -177,6 +179,8 @@ export class AdminService {
     private readonly evolutionInstances: Repository<EvolutionInstance>,
     @InjectRepository(CompanyInvoice)
     private readonly companyInvoices: Repository<CompanyInvoice>,
+    @InjectRepository(CorporateTermsAcceptance)
+    private readonly corporateTermsAcceptances: Repository<CorporateTermsAcceptance>,
     private readonly systemSettings: SystemSettingsService,
     private readonly partnerOnboarding: PartnerOnboardingService,
     private readonly corporateManagerOnboarding: CorporateManagerOnboardingService,
@@ -1597,7 +1601,7 @@ export class AdminService {
     if (!rows.length) return [];
 
     const companyIds = rows.map((company) => company.id);
-    const invoiceCountByCompany = await this.invoiceCountsByCompanyIds(companyIds);
+    const paidInvoiceTotalByCompany = await this.paidInvoiceTotalsByCompanyIds(companyIds);
     const receivableCountByCompany = await this.receivableCountsByCompanyIds(companyIds);
     const payableCountByCompany = await this.payableCountsByCompanyCnpj(rows);
 
@@ -1605,9 +1609,8 @@ export class AdminService {
     for (const company of rows) {
       const managers = await this.corporateAccess.listCompanyManagers(company.id);
       const employees = await this.corporateEmployees.listEmployees(company.id);
-      const deletion = this.buildCompanyDeletionMeta({
-        employeeCount: employees.length,
-        invoiceCount: invoiceCountByCompany.get(company.id) ?? 0,
+      const deletion = buildCompanyDeletionMeta({
+        paidInvoiceTotal: paidInvoiceTotalByCompany.get(company.id) ?? 0,
         receivableCount: receivableCountByCompany.get(company.id) ?? 0,
         payableCount: payableCountByCompany.get(company.id) ?? 0,
       });
@@ -1632,14 +1635,7 @@ export class AdminService {
     if (!company) throw new NotFoundException('Empresa não encontrada.');
     const managers = await this.corporateAccess.listCompanyManagers(id);
     const employees = await this.corporateEmployees.listEmployees(id);
-    const { receivableCount, payableCount } = await this.financeCountsForCompany(company);
-    const invoiceCount = await this.companyInvoices.count({ where: { companyId: id } });
-    const deletion = this.buildCompanyDeletionMeta({
-      employeeCount: employees.length,
-      invoiceCount,
-      receivableCount,
-      payableCount,
-    });
+    const deletion = await this.buildCompanyDeletionMetaForCompany(company);
     const managerOnboardingInvite =
       managers.length === 0
         ? await this.corporateManagerOnboarding.describePersistedInvite(company)
@@ -1719,20 +1715,13 @@ export class AdminService {
       throw new NotFoundException('Empresa não encontrada.');
     }
 
-    const employees = await this.corporateEmployees.listEmployees(id);
-    const { receivableCount, payableCount } = await this.financeCountsForCompany(company);
-    const invoiceCount = await this.companyInvoices.count({ where: { companyId: id } });
-    const deletion = this.buildCompanyDeletionMeta({
-      employeeCount: employees.length,
-      invoiceCount,
-      receivableCount,
-      payableCount,
-    });
+    const deletion = await this.buildCompanyDeletionMetaForCompany(company);
     if (!deletion.canDelete) {
       throw new BadRequestException(deletion.deleteBlockedReason ?? 'Não é possível excluir a empresa.');
     }
 
     await this.commercialLeads.update({ convertedCompanyId: id }, { convertedCompanyId: null });
+    await this.corporateTermsAcceptances.delete({ companyId: id });
     await this.corporateEmployees.removeAllForCompany(id);
     await this.corporateAccess.deleteCompany(id);
     return { ok: true };
@@ -1949,46 +1938,19 @@ export class AdminService {
     };
   }
 
-  private buildCompanyDeletionMeta(parts: {
-    employeeCount: number;
-    invoiceCount: number;
-    receivableCount: number;
-    payableCount: number;
-  }): { canDelete: boolean; deleteBlockedReason: string | null } {
-    const reasons: string[] = [];
-    if (parts.employeeCount > 0) {
-      reasons.push(
-        parts.employeeCount === 1
-          ? '1 colaborador vinculado (desvincule na aba Colaboradores; gestores na aba Gestores)'
-          : `${parts.employeeCount} colaboradores vinculados (desvincule nas abas Colaboradores e Gestores)`,
-      );
-    }
-    if (parts.invoiceCount > 0) {
-      reasons.push(
-        parts.invoiceCount === 1 ? '1 fatura emitida' : `${parts.invoiceCount} faturas emitidas`,
-      );
-    }
-    if (parts.receivableCount > 0) {
-      reasons.push(
-        parts.receivableCount === 1
-          ? '1 lançamento a receber no financeiro'
-          : `${parts.receivableCount} lançamentos a receber no financeiro`,
-      );
-    }
-    if (parts.payableCount > 0) {
-      reasons.push(
-        parts.payableCount === 1
-          ? '1 lançamento a pagar no financeiro'
-          : `${parts.payableCount} lançamentos a pagar no financeiro`,
-      );
-    }
-    if (!reasons.length) {
-      return { canDelete: true, deleteBlockedReason: null };
-    }
-    return {
-      canDelete: false,
-      deleteBlockedReason: `Não é possível excluir a empresa: ${reasons.join('; ')}.`,
-    };
+  private async buildCompanyDeletionMetaForCompany(company: Company) {
+    const { receivableCount, payableCount } = await this.financeCountsForCompany(company);
+    const paidInvoiceTotal = await this.paidInvoiceTotalForCompany(company.id);
+    return buildCompanyDeletionMeta({
+      paidInvoiceTotal,
+      receivableCount,
+      payableCount,
+    });
+  }
+
+  private async paidInvoiceTotalForCompany(companyId: string): Promise<number> {
+    const map = await this.paidInvoiceTotalsByCompanyIds([companyId]);
+    return map.get(companyId) ?? 0;
   }
 
   private async financeCountsForCompany(
@@ -2023,24 +1985,6 @@ export class AdminService {
     }
 
     return { receivableCount, payableCount };
-  }
-
-  private async invoiceCountsByCompanyIds(companyIds: string[]): Promise<Map<string, number>> {
-    const map = new Map<string, number>();
-    if (!companyIds.length) return map;
-
-    const rows = await this.companyInvoices
-      .createQueryBuilder('inv')
-      .select('inv.companyId', 'companyId')
-      .addSelect('COUNT(*)', 'cnt')
-      .where('inv.companyId IN (:...companyIds)', { companyIds })
-      .groupBy('inv.companyId')
-      .getRawMany<{ companyId: string; cnt: string }>();
-
-    for (const row of rows) {
-      map.set(row.companyId, Number(row.cnt) || 0);
-    }
-    return map;
   }
 
   private async receivableCountsByCompanyIds(companyIds: string[]): Promise<Map<string, number>> {
@@ -2104,6 +2048,31 @@ export class AdminService {
       if (!companyId) continue;
       const count = Number(row.cnt) || 0;
       map.set(companyId, (map.get(companyId) ?? 0) + count);
+    }
+    return map;
+  }
+
+  private async paidInvoiceTotalsByCompanyIds(companyIds: string[]): Promise<Map<string, number>> {
+    const map = new Map<string, number>();
+    if (!companyIds.length) return map;
+
+    const rows = await this.companyInvoices
+      .createQueryBuilder('inv')
+      .select('inv.companyId', 'companyId')
+      .addSelect('SUM(inv.totalAmount)', 'total')
+      .where('inv.companyId IN (:...companyIds)', { companyIds })
+      .andWhere('inv.paidAt IS NOT NULL')
+      .andWhere('inv.totalAmount > 0')
+      .groupBy('inv.companyId')
+      .getRawMany<{ companyId: string; total: string }>();
+
+    for (const row of rows) {
+      const companyId =
+        row.companyId ??
+        (row as { inv_companyId?: string }).inv_companyId ??
+        (row as { inv_company_id?: string }).inv_company_id;
+      const total = Math.round(Number(row.total) * 100) / 100;
+      if (companyId && total > 0) map.set(companyId, total);
     }
     return map;
   }

@@ -8,6 +8,10 @@ import { InjectRepository } from '@nestjs/typeorm';
 import type { Request } from 'express';
 import { Repository } from 'typeorm';
 import { CorporateAccessService } from '../corporate/corporate-access.service';
+import { CorporateBenefitPolicyService } from '../corporate/corporate-benefit-policy.service';
+import { CorporateEmployeesService } from '../corporate/corporate-employees.service';
+import type { Company } from '../corporate/company.entity';
+import type { CorporateCommercialSummarySource } from './corporate-commercial-summary';
 import { loadStore } from '../partner/store';
 import { UsersService } from '../users/users.service';
 import { isValidCpf, normalizeCpf } from '../users/person.utils';
@@ -113,7 +117,22 @@ export class PartnerLegalTermsService implements OnModuleInit {
     private readonly corporateAcceptances: Repository<CorporateTermsAcceptance>,
     private readonly users: UsersService,
     private readonly corporateAccess: CorporateAccessService,
+    private readonly corporateBenefitPolicy: CorporateBenefitPolicyService,
+    private readonly corporateEmployees: CorporateEmployeesService,
   ) {}
+
+  private async commercialSummaryForCompany(company: Company): Promise<CorporateCommercialSummarySource> {
+    const [policy, beneficiaryCount] = await Promise.all([
+      this.corporateBenefitPolicy.getPolicySummary(company.id),
+      this.corporateEmployees.countByStatus(company.id, 'active'),
+    ]);
+    return {
+      beneficiaryCount,
+      amountPerBeneficiary: policy.currentAmount,
+      subsidyMin: policy.bounds.min,
+      subsidyMax: policy.bounds.max,
+    };
+  }
 
   async onModuleInit(): Promise<void> {
     await this.ensureSeedOnboardingDocument();
@@ -472,10 +491,12 @@ export class PartnerLegalTermsService implements OnModuleInit {
     const company = await this.corporateAccess.findCompanyById(companyId.trim());
     if (!company) throw new NotFoundException('Empresa não encontrada.');
     const managerUser = await this.managerUserForRender(corporateUserId);
+    const commercial = await this.commercialSummaryForCompany(company);
     const vars = buildCorporateOnboardingLegalContext({
       company,
       managerUser,
       document: published,
+      commercial,
     });
     const contentHtml = renderCorporateLegalTemplate(published.contentHtml, vars);
     return this.toPublic(published, contentHtml);
@@ -542,10 +563,12 @@ export class PartnerLegalTermsService implements OnModuleInit {
     const signature = this.validateSignatureBody(body);
     const acceptedAt = new Date();
     const managerUser = await this.managerUserForRender(corporateUserId);
+    const commercial = await this.commercialSummaryForCompany(company);
     const vars = buildCorporateOnboardingLegalContext({
       company,
       managerUser,
       document: published,
+      commercial,
       signature: {
         signedName: signature.signedName,
         signedDocument: signature.signedDocument,

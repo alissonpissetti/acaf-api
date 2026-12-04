@@ -5,7 +5,11 @@ import { PARTNER_LEGAL_SLUG_ONBOARDING } from './partner-legal.constants';
 import { PartnerLegalDocument } from './partner-legal-document.entity';
 import { PartnerLegalTermsService } from './partner-legal-terms.service';
 import { PartnerTermsAcceptance } from './partner-terms-acceptance.entity';
+import { CorporateTermsAcceptance } from './corporate-terms-acceptance.entity';
 import { UsersService } from '../users/users.service';
+import { CorporateAccessService } from '../corporate/corporate-access.service';
+import { CorporateBenefitPolicyService } from '../corporate/corporate-benefit-policy.service';
+import { CorporateEmployeesService } from '../corporate/corporate-employees.service';
 
 jest.mock('../partner/store', () => ({
   loadStore: () => ({
@@ -67,6 +71,7 @@ describe('PartnerLegalTermsService', () => {
   let service: PartnerLegalTermsService;
   const documents = repoMock();
   const acceptances = repoMock();
+  const corporateAcceptances = repoMock();
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -81,7 +86,25 @@ describe('PartnerLegalTermsService', () => {
         PartnerLegalTermsService,
         { provide: getRepositoryToken(PartnerLegalDocument), useValue: documents },
         { provide: getRepositoryToken(PartnerTermsAcceptance), useValue: acceptances },
+        { provide: getRepositoryToken(CorporateTermsAcceptance), useValue: corporateAcceptances },
         { provide: UsersService, useValue: usersServiceMock },
+        {
+          provide: CorporateAccessService,
+          useValue: { findCompanyById: jest.fn() },
+        },
+        {
+          provide: CorporateBenefitPolicyService,
+          useValue: {
+            getPolicySummary: jest.fn().mockResolvedValue({
+              currentAmount: 44.9,
+              bounds: { min: 10, max: 300 },
+            }),
+          },
+        },
+        {
+          provide: CorporateEmployeesService,
+          useValue: { countByStatus: jest.fn().mockResolvedValue(0) },
+        },
       ],
     }).compile();
 

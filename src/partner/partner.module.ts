@@ -27,6 +27,7 @@ import { AssociateRepasseDailyScheduler } from './associate-repasse-daily.schedu
 import { SystemSettingsModule } from '../system-settings/system-settings.module';
 import { EvolutionInstance } from '../evolution/evolution-instance.entity';
 import { CompanyInvoice } from '../corporate/company-invoice.entity';
+import { CorporateTermsAcceptance } from '../partner-legal/corporate-terms-acceptance.entity';
 import { AssociationsModule } from '../associations/associations.module';
 import { AssociateStoreMigrationService } from '../associations/associate-store-migration.service';
 import { AsaasModule } from '../asaas/asaas.module';
@@ -48,6 +49,7 @@ import { FinanceModule } from '../finance/finance.module';
       Supplier,
       EvolutionInstance,
       CompanyInvoice,
+      CorporateTermsAcceptance,
     ]),
     AddressesModule,
     StorageModule,

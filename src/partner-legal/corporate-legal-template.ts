@@ -1,4 +1,8 @@
 import type { Company } from '../corporate/company.entity';
+import {
+  type CorporateCommercialSummarySource,
+  buildCorporateCommercialSummaryVariables,
+} from './corporate-commercial-summary';
 import { formatCnpj, formatCpf, normalizeCpf } from '../users/person.utils';
 import type { PartnerLegalDocument } from './partner-legal-document.entity';
 import { renderPartnerLegalTemplate } from './partner-legal-template';
@@ -20,6 +24,7 @@ export type BuildCorporateLegalContextInput = {
     signedDocument?: string;
     signedAt?: Date;
   };
+  commercial?: CorporateCommercialSummarySource | null;
 };
 
 export function buildCorporateOnboardingLegalContext(
@@ -59,6 +64,8 @@ export function buildCorporateOnboardingLegalContext(
       ? `${managerName}, gestor de RH, CPF ${managerCpf}`
       : '—';
 
+  const summary = buildCorporateCommercialSummaryVariables(company, input.commercial);
+
   return {
     almLegalName: ALM_CONTRACTOR_LEGAL_NAME,
     almCnpj: ALM_CONTRACTOR_CNPJ,
@@ -82,9 +89,17 @@ export function buildCorporateOnboardingLegalContext(
     documentTitle: input.document?.title?.trim() || '—',
     documentVersion: input.document?.version != null ? String(input.document.version) : '—',
     effectiveAt,
-    signedName: input.signature?.signedName?.trim() || '—',
-    signedDocument,
-    signedAt: signedAtLabel,
+    signedName:
+      input.signature?.signedName?.trim() ||
+      (managerName !== '—' ? managerName : '—'),
+    signedDocument:
+      input.signature?.signedDocument != null && signedDocument !== '—'
+        ? signedDocument
+        : managerCpf !== '—'
+          ? managerCpf
+          : '—',
+    signedAt: signedAtLabel !== '—' ? signedAtLabel : effectiveAt !== '—' ? effectiveAt : '—',
+    ...summary,
   };
 }
 

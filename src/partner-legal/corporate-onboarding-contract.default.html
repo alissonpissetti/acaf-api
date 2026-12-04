@@ -1,44 +1,96 @@
 <div class="legal-doc corporate-b2b-contract">
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO</h2>
 <h2>CONTRATO DE PRESTAÇÃO DE SERVIÇOS DE BENEFÍCIO</h2>
 <p>CORPORATIVO DE SAÚDE, GESTÃO DE VIDAS E</p>
 <p>LICENCIAMENTO TECNOLÓGICO</p>
-<p>A L M LTDA. (Vinculado à Parceria Institucional ACAF–ALM)</p>
+<p>{{almLegalName}} (Vinculado à Parceria Institucional ACAF–ALM)</p>
 <p>e</p>
 <p>{{companyLegalName}}</p>
-<p>Modelo B2B | Versão Final Comercial para Preenchimento — Curitiba/PR, {{contractMonth}} de {{contractYear}}</p>
+<p>Modelo B2B | Versão Final Comercial para Preenchimento — {{contractCity}}/{{contractState}}, {{contractMonth}} de {{contractYear}}</p>
 <h2>QUADRO-RESUMO COMERCIAL E OPERACIONAL</h2>
-<p>CAMPOCONDIÇÃO CONTRATADA</p>
-<p>Plano / produto[DESCREVER]</p>
-<p>Quantidade inicial de beneficiários[ ]</p>
-<p>Valor por beneficiário / mensalidadeR$ [ ]</p>
-<p>Subsídio da empresa[ ]% ou R$ [ ]</p>
-<p>Coparticipação do beneficiário[ ]% ou R$ [ ]</p>
-<p>Ciclo de faturamento[pré-pago / pós-pago com garantia]</p>
-<p>VencimentoDia [ ] de cada mês</p>
-<p>Caução / garantia[ ] ciclo(s) médio(s) de faturamento ou [NÃO APLICÁVEL]</p>
-<p>Limite de exposição financeiraR$ [ ]</p>
-<p>Prazo de cura antes da suspensão[5] dias úteis após notificação</p>
-<p>Suspensão dos beneficiáriosA partir de [10] dias corridos de atraso</p>
-<p>Rescisão por inadimplementoA partir de [15] dias corridos após notificação</p>
-<p>Canal formal de notificações[E-MAIL FINANCEIRO / PAINEL]</p>
-<p>Prazo de vigência[12 meses / indeterminado]</p>
-<p>Multa por rescisão antecipada[20%] sobre o saldo remanescente do período mínimo</p>
-<p>ACAF – natureza da participaçãoParceira institucional, sem responsabilidade solidária ou subsidiária</p>
-<p>pelas obrigações financeiras, operacionais, tributárias, trabalhistas ou</p>
-<p>indenizatórias da CONTRATANTE.</p>
+<table class="corp-b2b-summary-table" style="width:100%;border-collapse:collapse;font-size:11pt;margin:12pt 0;line-height:1.35;">
+<thead>
+<tr>
+<th scope="col" style="border:1px solid #222;padding:8px 10px;text-align:left;width:38%;background:#f3f3f3;vertical-align:top;">Campo</th>
+<th scope="col" style="border:1px solid #222;padding:8px 10px;text-align:left;background:#f3f3f3;vertical-align:top;">Condição contratada</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Plano / produto</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryPlanProduct}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Quantidade inicial de beneficiários</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryBeneficiaryCount}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Valor por beneficiário / mensalidade</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryMonthlyAmountPerBeneficiary}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Subsídio da empresa</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryCompanySubsidy}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Coparticipação do beneficiário</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryBeneficiaryCopay}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Ciclo de faturamento</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryBillingCycle}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Vencimento</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryDueDay}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Caução / garantia</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryDepositGuarantee}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Limite de exposição financeira</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryFinancialExposureLimit}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Prazo de cura antes da suspensão</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryCurePeriod}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Suspensão dos beneficiários</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryBeneficiarySuspension}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Rescisão por inadimplemento</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryTerminationForDefault}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Canal formal de notificações</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryNotificationChannel}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Prazo de vigência</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryContractDuration}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>Multa por rescisão antecipada</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryEarlyTerminationFee}}</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;"><strong>ACAF — natureza da participação</strong></td>
+<td style="border:1px solid #222;padding:8px 10px;vertical-align:top;">{{summaryAcafRole}}</td>
+</tr>
+</tbody>
+</table>
 <p>O Quadro-Resumo, as Propostas Comerciais, Ordens de Serviço e anexos assinados integram este Contrato. Em</p>
 <p>caso de divergência, prevalecerá a ordem de preponderância definida na Cláusula Terceira.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <h2>PREÂMBULO E QUALIFICAÇÃO DAS PARTES</h2>
-<p>Pelo presente instrumento particular, de um lado, A L M LTDA., pessoa jurídica de direito privado,</p>
-<p>inscrita no CNPJ/MF sob o nº 68.679.868/0001-01, com sede na Rua Natal Pedro Dalla Stella, nº</p>
-<p>559, Curitiba/PR, neste ato representada na forma de seus atos constitutivos, doravante denominada</p>
+<p>Pelo presente instrumento particular, de um lado, {{almLegalName}}, pessoa jurídica de direito privado,</p>
+<p>inscrita no CNPJ/MF sob o nº {{almCnpj}}, com sede na {{almAddress}}, neste ato representada na forma de seus atos constitutivos, doravante denominada</p>
 <p>"A L M", "CONTRATADA" ou "OPERADORA", no contexto da parceria institucional mantida com a</p>
-<p>ASSOCIAÇÃO  DOS  CENTROS  DE  ATIVIDADE  FÍSICA  DO  BRASIL  –  ACAF,  CNPJ  nº</p>
-<p>27.611.345/0001-38, sem que a ACAF integre a relação de pagamento da CONTRATANTE salvo</p>
-<p>assunção expressa por instrumento próprio; e, de outro lado, [RAZÃO SOCIAL DA EMPRESA</p>
-<p>CONTRATANTE], pessoa jurídica de direito privado, inscrita no CNPJ/MF sob o nº {{companyCnpj}}, com</p>
+<p>{{acafLegalName}}, CNPJ nº {{acafCnpj}}, sem que a ACAF integre a relação de pagamento da CONTRATANTE salvo</p>
+<p>assunção expressa por instrumento próprio; e, de outro lado, {{companyLegalName}}, pessoa jurídica de direito privado, inscrita no CNPJ/MF sob o nº {{companyCnpj}}, com</p>
 <p>sede em {{companyAddressFull}}, neste ato representada por {{signatoryQualification}}, doravante</p>
 <p>denominada "CONTRATANTE" ou "EMPRESA"; individualmente denominadas "Parte" e, em</p>
 <p>conjunto, "Partes", resolvem celebrar o presente Contrato de Prestação de Serviços de Plataforma</p>
@@ -63,7 +115,7 @@
 <p>2.1. O presente Contrato tem por objeto a disponibilização, em regime SaaS, da PLATAFORMA e dos</p>
 <p>serviços  tecnológicos  necessários  à  gestão  do  BENEFÍCIO  CORPORATIVO  contratado  pela</p>
 <p>EMPRESA.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>2.2. A A L M poderá viabilizar cadastro, elegibilidade, autenticação, check-ins, relatórios, cobrança,</p>
 <p>conciliação, split, suporte e integração com terceiros, nos limites do plano contratado.</p>
 <p>2.3. A A L M não presta diretamente serviços de atividade física, saúde, treinamento, avaliação física</p>
@@ -98,7 +150,7 @@
 <p>indicará responsáveis administrativo, financeiro, técnico e de proteção de dados.</p>
 <p>4.3. O início da operação poderá ser condicionado ao pagamento do primeiro ciclo, da taxa de</p>
 <p>implantação e à constituição do SALDO DE GARANTIA previsto no Quadro-Resumo.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>4.4. Atrasos ou omissões imputáveis à CONTRATANTE prorrogarão, na mesma proporção, os prazos</p>
 <p>de implantação e não caracterizarão inadimplemento da A L M.</p>
 <h2>CLÁUSULA QUINTA – OBRIGAÇÕES DA A L M</h2>
@@ -133,7 +185,7 @@
 <p>r. utilizar marcas da A L M somente mediante autorização;</p>
 <p>s. cumprir legislação trabalhista, tributária, consumerista e de proteção de dados aplicável; e</p>
 <p>t. colaborar para a continuidade e segurança da operação.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <h2>CLÁUSULA SÉTIMA – BENEFICIÁRIOS, ELEGIBILIDADE E ANTIFRAUDE</h2>
 <p>7.1. O acesso será restrito aos BENEFICIÁRIOS informados ou validados pela CONTRATANTE,</p>
 <p>segundo critérios de elegibilidade do programa corporativo.</p>
@@ -168,7 +220,7 @@
 <p>8.5. Considera-se VIDA ATIVA PAGANTE o BENEFICIÁRIO elegível cuja mensalidade, subsídio</p>
 <p>empresarial ou coparticipação tenha sido efetivamente liquidada ou esteja integralmente coberta por</p>
 <p>SALDO DE GARANTIA disponível no respectivo ciclo.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>8.6. A ocorrência posterior de chargeback, estorno, cancelamento, contestação procedente, fraude</p>
 <p>confirmada ou ausência de liquidação definitiva autorizará a A L M a: (a) excluir o respectivo</p>
 <p>BENEFICIÁRIO da apuração de vidas liquidadas do ciclo afetado; (b) cobrar, no ciclo subsequente,</p>
@@ -203,7 +255,7 @@
 <p>10.4. A A L M poderá estabelecer e revisar o limite de exposição financeira da operação com base no</p>
 <p>histórico de consumo, pontualidade, risco de crédito, volume de BENEFICIÁRIOS e compromissos</p>
 <p>assumidos.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>10.5. O atingimento do limite de exposição autoriza a suspensão preventiva de novas UTILIZAÇÕES,</p>
 <p>novas ativações e ampliação de benefícios, mediante notificação, sem caracterizar inadimplemento da</p>
 <p>A L M.</p>
@@ -239,7 +291,7 @@
 <p>CONTRATANTE deverá estar pré-paga ou integralmente garantida. A falta de pagamento da parcela</p>
 <p>empresarial autoriza a suspensão do benefício, ainda que o BENEFICIÁRIO tenha pago sua</p>
 <p>coparticipação, assegurado o tratamento adequado de eventual crédito individual.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <h2>CLÁUSULA DÉCIMA PRIMEIRA – MORA, MULTA, JUROS E ATUALIZAÇÃO</h2>
 <p>11.1. O não pagamento de qualquer obrigação pecuniária na data de vencimento constituirá a</p>
 <p>CONTRATANTE automaticamente em mora, independentemente de interpelação, sem prejuízo da</p>
@@ -274,7 +326,7 @@
 <p>13.2. Salvo fraude, risco de segurança, ordem de autoridade, insuficiência de garantia ou atingimento</p>
 <p>do limite de exposição, a suspensão dos BENEFICIÁRIOS será precedida de aviso à CONTRATANTE</p>
 <p>com antecedência mínima de 5 (cinco) dias úteis.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>13.2-A. No regime pré-pago, a não ativação ou não renovação dos acessos na data de início da nova</p>
 <p>competência poderá ocorrer automaticamente quando não houver liquidação integral ou garantia</p>
 <p>disponível, sem necessidade de nova notificação de cura, observado o procedimento da Cláusula 10.6.</p>
@@ -308,7 +360,7 @@
 <p>14.2. Caso a A L M efetue ou fique obrigada a efetuar pagamento a ESTABELECIMENTO</p>
 <p>PARTICIPANTE por UTILIZAÇÃO vinculada à CONTRATANTE inadimplente, o valor constituirá</p>
 <p>dívida líquida, certa e exigível da CONTRATANTE perante a A L M.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>14.3. A dívida prevista no item 14.2 será acrescida dos encargos de mora, poderá ser compensada</p>
 <p>com créditos, cauções ou garantias e deverá ser reembolsada em até 2 (dois) dias úteis após</p>
 <p>notificação.</p>
@@ -341,7 +393,7 @@
 <h2>CLÁUSULA DÉCIMA SÉTIMA – CHARGEBACKS, ESTORNOS E CONTESTAÇÕES</h2>
 <p>17.1. Chargebacks, estornos, cancelamentos e contestações serão alocados conforme a origem do</p>
 <p>evento, a responsabilidade da Parte e as regras do meio de pagamento.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>17.2. Quando imputáveis à CONTRATANTE, ao BENEFICIÁRIO por ela indicado ou a informação</p>
 <p>cadastral incorreta, os valores poderão ser cobrados, compensados ou descontados da garantia.</p>
 <p>17.3. A CONTRATANTE fornecerá documentos e evidências solicitados dentro dos prazos do meio de</p>
@@ -374,7 +426,7 @@
 <p>vigência, apenas para as finalidades deste Contrato.</p>
 <p>19.3. É vedado copiar, adaptar, realizar engenharia reversa, descompilar, extrair dados em massa,</p>
 <p>contornar segurança, sublicenciar ou utilizar a PLATAFORMA para criar solução concorrente.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>19.4. Sugestões e feedbacks não conferirão copropriedade ou remuneração. Desenvolvimentos</p>
 <p>exclusivos e pagos pela CONTRATANTE somente terão regime diverso se houver instrumento escrito</p>
 <p>específico.</p>
@@ -406,7 +458,7 @@
 <p>desenvolvedores, consultores ou fornecedores estratégicos da A L M; ou (d) utilizar informações</p>
 <p>proprietárias da A L M para desenvolver ou encomendar solução concorrente substancialmente</p>
 <p>baseada na PLATAFORMA.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>21-A.2. A restrição não se aplica: (a) a relações comerciais comprovadamente anteriores ao Contrato;</p>
 <p>(b) a contatos obtidos por fontes públicas e independentes; (c) a processos públicos e não</p>
 <p>direcionados de recrutamento; (d) a negociações expressamente autorizadas por escrito pela A L M;</p>
@@ -441,7 +493,7 @@
 <p>atribuíveis.</p>
 <p>22.4. A Parte demandada por fato atribuível à outra deverá comunicar e permitir participação na</p>
 <p>defesa, ressalvadas medidas urgentes.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <h2>CLÁUSULA VIGÉSIMA TERCEIRA – LIMITAÇÃO DE RESPONSABILIDADE</h2>
 <p>23.1. Salvo dolo, culpa grave, violação de propriedade intelectual, obrigação de pagamento ou</p>
 <p>hipótese em que a lei vede limitação, a responsabilidade total da A L M ficará limitada ao valor da</p>
@@ -476,7 +528,7 @@
 <p>compensatória equivalente a 20% (vinte por cento) — ou outro percentual expressamente definido no</p>
 <p>Quadro-Resumo — sobre o valor total das mensalidades vincendas até o encerramento do período</p>
 <p>mínimo.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>Parágrafo Primeiro. Na hipótese de contratação com pagamento anual ou plurimensal antecipado</p>
 <p>(à vista), havendo rescisão antecipada por iniciativa ou culpa da CONTRATANTE, a A L M restituirá</p>
 <p>apenas o saldo correspondente aos ciclos integrais ainda não iniciados, deduzidos cumulativamente:</p>
@@ -510,7 +562,7 @@
 <p>BENEFICIÁRIOS ou ESTABELECIMENTOS; (d) segredos de negócio, metodologias proprietárias ou</p>
 <p>informações protegidas por sigilo legal; e (e) qualquer elemento cuja disponibilização possa</p>
 <p>comprometer a segurança, a propriedade intelectual ou direitos de terceiros.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>26.3. Caso a auditoria identifique divergência material superior a 5% (cinco por cento) em prejuízo</p>
 <p>da CONTRATANTE, calculada sobre o valor total auditado, a A L M: (a) corrigirá os valores</p>
 <p>comprovadamente divergentes; e (b) reembolsará os custos razoáveis da auditoria, desde que</p>
@@ -542,7 +594,7 @@
 <p>produzindo efeitos legais. As Partes reconhecem a validade dos registros de identidade, integridade,</p>
 <p>data, hora, IP e trilha de auditoria vinculados ao documento.</p>
 <p>30.2. As Partes concordam que vias eletrônicas e contrapartes formarão um único instrumento.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <h2>CLÁUSULA TRIGÉSIMA PRIMEIRA – TÍTULO EXECUTIVO E COBRANÇA</h2>
 <p>31.1.  Quando  celebrado  eletronicamente,  este  Contrato  poderá  constituir  título  executivo</p>
 <p>extrajudicial, observados os requisitos do art. 784 do Código de Processo Civil, inclusive mediante</p>
@@ -573,7 +625,7 @@
 <p>33.1. O Contrato será regido pelas leis da República Federativa do Brasil.</p>
 <p>33.2. Fica eleito o Foro Central da Comarca da Região Metropolitana de Curitiba/PR, salvo</p>
 <p>competência legal inderrogável, com renúncia a qualquer outro.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <h2>CLÁUSULA TRIGÉSIMA QUARTA – CONFERÊNCIA FINAL E PREENCHIMENTO</h2>
 <p>34.1. Antes da assinatura, as Partes conferirão razão social, CNPJ, endereços, representantes,</p>
 <p>poderes de representação, preços, garantias, prazos, quantidades, canais de notificação e anexos.</p>
@@ -584,16 +636,16 @@
 <p>itens que não se aplicarem à contratação. Qualquer alteração ou complementação posterior</p>
 <p>dependerá de termo aditivo assinado pelas Partes.</p>
 <p>ASSINATURAS</p>
-<p>Curitiba/PR, [DIA] de {{contractMonth}} de {{contractYear}}.</p>
-<p>A L M LTDA.</p>
+<p>{{contractCity}}/{{contractState}}, {{signedAt}}.</p>
+<p>{{almLegalName}}</p>
 <p>Luiz Marcelo Ferreira – Sócio-Administrador</p>
 <p>CPF nº 042.836.619-88</p>
-<p>A L M LTDA.</p>
+<p>{{almLegalName}}</p>
 <p>Alisson de Almeida Pissetti – Sócio-Administrador</p>
 <p>CPF nº 035.497.939-60</p>
-<p>[RAZÃO SOCIAL DA CONTRATANTE]</p>
-<p>[NOME DO REPRESENTANTE] – [CARGO]</p>
-<p>CPF nº [ ]</p>
+<p>{{companyLegalName}}</p>
+<p>{{signatoryQualification}}</p>
+<p>CPF nº {{managerCpf}}</p>
 <p>Testemunha 1</p>
 <p>Nome: ____________________________________</p>
 <p>CPF nº: __________________________________</p>
@@ -611,17 +663,49 @@
 <p>Cronograma de implantação; e</p>
 <p>Condições especiais aprovadas.</p>
 <p>Este Anexo deverá ser preenchido e assinado conjuntamente com o Contrato.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <p>ANEXO II – RÉGUA DE COBRANÇA E SUSPENSÃO</p>
-<p>MARCOMEDIDAEFEITO</p>
-<p>D-5LembreteAviso preventivo de vencimento.</p>
-<p>D+1MoraIncidência de encargos e aviso de atraso.</p>
-<p>D+3Notificação formalInformação do débito, meios de pagamento e</p>
-<p>consequências.</p>
-<p>D+5Restrição administrativaBloqueio de novas inclusões, upgrades e ampliações.</p>
-<p>D+10Suspensão de utilizaçãoSuspensão temporária dos acessos, após aviso aplicável.</p>
-<p>D+15Rescisão e cobrançaPossibilidade de rescisão por justa causa e vencimento</p>
-<p>antecipado.</p>
+<table class="corp-b2b-summary-table" style="width:100%;border-collapse:collapse;font-size:11pt;margin:12pt 0;line-height:1.35;">
+<thead>
+<tr>
+<th scope="col" style="border:1px solid #222;padding:8px 10px;text-align:left;width:18%;background:#f3f3f3;">Marco</th>
+<th scope="col" style="border:1px solid #222;padding:8px 10px;text-align:left;width:22%;background:#f3f3f3;">Medida</th>
+<th scope="col" style="border:1px solid #222;padding:8px 10px;text-align:left;background:#f3f3f3;">Efeito</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;">D-5</td>
+<td style="border:1px solid #222;padding:8px 10px;">Lembrete</td>
+<td style="border:1px solid #222;padding:8px 10px;">Aviso preventivo de vencimento.</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;">D+1</td>
+<td style="border:1px solid #222;padding:8px 10px;">Mora</td>
+<td style="border:1px solid #222;padding:8px 10px;">Incidência de encargos e aviso de atraso.</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;">D+3</td>
+<td style="border:1px solid #222;padding:8px 10px;">Notificação formal</td>
+<td style="border:1px solid #222;padding:8px 10px;">Informação do débito, meios de pagamento e consequências.</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;">D+5</td>
+<td style="border:1px solid #222;padding:8px 10px;">Restrição administrativa</td>
+<td style="border:1px solid #222;padding:8px 10px;">Bloqueio de novas inclusões, upgrades e ampliações.</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;">D+10</td>
+<td style="border:1px solid #222;padding:8px 10px;">Suspensão de utilização</td>
+<td style="border:1px solid #222;padding:8px 10px;">Suspensão temporária dos acessos, após aviso aplicável.</td>
+</tr>
+<tr>
+<td style="border:1px solid #222;padding:8px 10px;">D+15</td>
+<td style="border:1px solid #222;padding:8px 10px;">Rescisão e cobrança</td>
+<td style="border:1px solid #222;padding:8px 10px;">Possibilidade de rescisão por justa causa e vencimento antecipado.</td>
+</tr>
+</tbody>
+</table>
 <p>Os marcos serão ajustados pelo Quadro-Resumo. Medidas imediatas serão permitidas nas hipóteses expressamente</p>
 <p>previstas no Contrato.</p>
 <p>ANEXO III – DOCUMENTOS COMPLEMENTARES</p>
@@ -631,7 +715,7 @@
 <p>d. Termos de Uso dos Beneficiários;</p>
 <p>e. Manual Operacional e Financeiro; e</p>
 <p>f. Formulário de responsáveis e canais de notificação.</p>
-<h2>ALM LTDA. | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
+<h2>{{almLegalName}} | CONTRATO B2B DE BENEFÍCIO CORPORATIVO –</h2>
 <h2>Assinatura eletrônica</h2>
 <p><strong>Nome completo do signatário:</strong> {{signedName}}</p>
 <p><strong>CPF:</strong> {{signedDocument}}</p>
