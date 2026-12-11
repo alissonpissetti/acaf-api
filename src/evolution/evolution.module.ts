@@ -30,7 +30,6 @@ import { EvolutionInboxThreadArchive } from './evolution-inbox-thread-archive.en
 import { EvolutionInboxSyncState } from './evolution-inbox-sync-state.entity';
 import { EvolutionRemoteChatsService } from './evolution-remote-chats.service';
 import { EvolutionRemoteMessagesService } from './evolution-remote-messages.service';
-import { EvolutionInboxJobsScheduler } from './evolution-inbox-jobs.scheduler';
 import { EvolutionLeadIgnoreContact } from './evolution-lead-ignore-contact.entity';
 import { EvolutionLeadIgnoreContactsService } from './evolution-lead-ignore-contacts.service';
 
@@ -69,9 +68,13 @@ import { EvolutionLeadIgnoreContactsService } from './evolution-lead-ignore-cont
     EvolutionInboxGateway,
     EvolutionRemoteChatsService,
     EvolutionRemoteMessagesService,
-    EvolutionInboxJobsScheduler,
     EvolutionLeadIgnoreContactsService,
   ],
-  exports: [EvolutionInstancesService, EvolutionInboxService, EvolutionLeadIgnoreContactsService],
+  exports: [
+    EvolutionInstancesService,
+    EvolutionInboxService,
+    EvolutionLeadIgnoreContactsService,
+    EvolutionMessageMediaStorageService,
+  ],
 })
 export class EvolutionModule {}

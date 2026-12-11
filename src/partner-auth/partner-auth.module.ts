@@ -16,9 +16,11 @@ import { PartnerOnboardingEmailSend } from './partner-onboarding-email-send.enti
 import { PartnerOnboardingInvite } from './partner-onboarding-invite.entity';
 import { NotificationsModule } from '../notifications/notifications.module';
 import { PartnerOnboardingService } from './partner-onboarding.service';
+import { HealthPartnerModule } from '../health-partner/health-partner.module';
 
 @Module({
   imports: [
+    forwardRef(() => HealthPartnerModule),
     NotificationsModule,
     MailModule,
     TypeOrmModule.forFeature([

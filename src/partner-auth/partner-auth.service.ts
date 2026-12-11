@@ -4,7 +4,7 @@ import { AuthOtpPurpose } from '../auth/auth-otp.entity';
 import { AuthOtpService } from '../auth/auth-otp.service';
 import { MailService } from '../mail/mail.service';
 import { SmsService } from '../sms/sms.service';
-import { PartnerAccessService } from '../platform-users/partner-access.service';
+import { HealthPartnerAccessService } from '../health-partner/health-partner-access.service';
 import { isValidMobilePhone, normalizeMobilePhone } from '../users/person.utils';
 import { UsersService } from '../users/users.service';
 import type { User } from '../users/user.entity';
@@ -29,7 +29,7 @@ const PASSWORD_RESET_EMAIL_MSG =
 export class PartnerAuthService {
   constructor(
     private readonly users: UsersService,
-    private readonly partnerAccess: PartnerAccessService,
+    private readonly healthAccess: HealthPartnerAccessService,
     private readonly jwt: JwtService,
     private readonly otp: AuthOtpService,
     private readonly sms: SmsService,
@@ -39,19 +39,31 @@ export class PartnerAuthService {
   private async findPartnerEligibleUser(login: string): Promise<User | null> {
     const user = await this.users.findByLogin(login.trim());
     if (!user?.active) return null;
-    const unitIds = await this.partnerAccess.listUnitIdsForUser(user.id);
-    if (!unitIds.length) return null;
+    const access = await this.healthAccess.resolveAccess(user.id);
+    const hasRole =
+      access.health.roles.isProfessional || access.health.roles.isClinicManager;
+    if (!access.unitIds.length && !hasRole) return null;
     return user;
   }
 
-  private async signSession(user: PartnerSessionUser, unitIds: string[]) {
+  private async assertPortalAccess(userId: string) {
+    const access = await this.healthAccess.resolveAccess(userId);
+    const hasHealthRole =
+      access.health.roles.isProfessional || access.health.roles.isClinicManager;
+    if (!access.unitIds.length && !hasHealthRole) {
+      throw new UnauthorizedException('Usuário sem acesso ao portal parceiro.');
+    }
+    return access;
+  }
+
+  private async signSession(user: PartnerSessionUser, unitIds: string[], health?: unknown) {
     const payload = {
       sub: user.id,
       email: user.email,
       aud: 'partner',
     };
     const accessToken = await this.jwt.signAsync(payload);
-    return { accessToken, user, unitIds };
+    return { accessToken, user, unitIds, health };
   }
 
   /** Login programático pós-onboarding (mesmo payload do /login). */
@@ -61,10 +73,7 @@ export class PartnerAuthService {
       throw new UnauthorizedException('Usuário não encontrado.');
     }
 
-    const unitIds = await this.partnerAccess.listUnitIdsForUser(user.id);
-    if (!unitIds.length) {
-      throw new UnauthorizedException('Usuário sem acesso a nenhuma unidade.');
-    }
+    const access = await this.assertPortalAccess(user.id);
 
     const safe = this.users.toSafeUser(user);
     return this.signSession(
@@ -77,7 +86,8 @@ export class PartnerAuthService {
         roles: safe.roles,
         roleLabels: safe.roleLabels,
       },
-      unitIds,
+      access.unitIds,
+      access.health,
     );
   }
 
@@ -86,8 +96,12 @@ export class PartnerAuthService {
     const user = await this.users.findByMobilePhone(normalized);
 
     if (user?.active) {
-      const unitIds = await this.partnerAccess.listUnitIdsForUser(user.id);
-      if (unitIds.length > 0) {
+      const access = await this.healthAccess.resolveAccess(user.id);
+      const eligible =
+        access.unitIds.length > 0 ||
+        access.health.roles.isClinicManager ||
+        access.health.roles.isProfessional;
+      if (eligible) {
         const otpPurpose =
           purpose === AuthOtpPurpose.PASSWORD_RESET
             ? AuthOtpPurpose.PASSWORD_RESET
@@ -298,11 +312,7 @@ export class PartnerAuthService {
       throw new UnauthorizedException('Código inválido ou expirado.');
     }
 
-    const unitIds = await this.partnerAccess.listUnitIdsForUser(user.id);
-    if (!unitIds.length) {
-      throw new UnauthorizedException('Usuário sem acesso a nenhuma unidade.');
-    }
-
+    const access = await this.assertPortalAccess(user.id);
     const safe = this.users.toSafeUser(user);
     return this.signSession(
       {
@@ -314,7 +324,8 @@ export class PartnerAuthService {
         roles: safe.roles,
         roleLabels: safe.roleLabels,
       },
-      unitIds,
+      access.unitIds,
+      access.health,
     );
   }
 
@@ -334,11 +345,7 @@ export class PartnerAuthService {
       throw new UnauthorizedException('Usuário ou senha inválidos.');
     }
 
-    const unitIds = await this.partnerAccess.listUnitIdsForUser(user.id);
-    if (!unitIds.length) {
-      throw new UnauthorizedException('Usuário sem acesso a nenhuma unidade.');
-    }
-
+    const access = await this.assertPortalAccess(user.id);
     const safe = this.users.toSafeUser(user);
     return this.signSession(
       {
@@ -350,7 +357,8 @@ export class PartnerAuthService {
         roles: safe.roles,
         roleLabels: safe.roleLabels,
       },
-      unitIds,
+      access.unitIds,
+      access.health,
     );
   }
 
@@ -360,7 +368,7 @@ export class PartnerAuthService {
       throw new UnauthorizedException('Sessão inválida.');
     }
 
-    const unitIds = await this.partnerAccess.listUnitIdsForUser(user.id);
+    const access = await this.healthAccess.resolveAccess(user.id);
     const safe = this.users.toSafeUser(user);
     return {
       user: {
@@ -372,7 +380,8 @@ export class PartnerAuthService {
         roles: safe.roles,
         roleLabels: safe.roleLabels,
       },
-      unitIds,
+      unitIds: access.unitIds,
+      health: access.health,
     };
   }
 }

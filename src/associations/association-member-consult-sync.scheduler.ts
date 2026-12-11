@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { JobRunnerService } from '../jobs/job-runner.service';
 import { AssociationMemberConsultSyncService } from './association-member-consult-sync.service';
 import { AssociationsService } from './associations.service';
 
@@ -29,16 +30,17 @@ export class AssociationMemberConsultSyncScheduler implements OnModuleInit {
     private readonly config: ConfigService,
     private readonly associations: AssociationsService,
     private readonly sync: AssociationMemberConsultSyncService,
+    private readonly jobRunner: JobRunnerService,
   ) {}
 
   onModuleInit() {
-    if (!this.jobsEnabled()) {
-      this.logger.log('Sync noturno consulta associados desabilitado (ASSOCIATION_MEMBER_CONSULT_JOBS_ENABLED=0).');
-      return;
-    }
-    void this.tick();
-    setInterval(() => void this.tick(), JOB_TICK_MS);
-    this.logger.log('Sync noturno consulta associados agendado (tick 15 min).');
+    this.jobRunner.registerInterval({
+      jobId: 'association-member-consult',
+      intervalMs: JOB_TICK_MS,
+      envEnabled: () => this.jobsEnabled(),
+      handler: () => this.tick(),
+    });
+    this.logger.log('Sync noturno consulta associados registrado no job runner (tick 15 min).');
   }
 
   private jobsEnabled(): boolean {

@@ -50,6 +50,15 @@ export class Association {
   @Column({ name: 'member_consult_auto_sync_last_summary', type: 'text', nullable: true })
   memberConsultAutoSyncLastSummary: string | null;
 
+  /** Último «desde» efetivo da listagem (AAAA-MM-DD) após prévia/aplicação com catálogo. */
+  @Column({
+    name: 'member_consult_catalog_list_desde',
+    type: 'varchar',
+    length: 10,
+    nullable: true,
+  })
+  memberConsultCatalogListDesde: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 }

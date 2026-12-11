@@ -4,8 +4,10 @@ import type { Response } from 'express';
 import {
   BadRequestException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -27,6 +29,7 @@ import {
   cancelReservation,
   createReservation,
   getAvailability,
+  buildOccurrenceKey,
   getScheduledModalities,
   markReservationCheckedIn,
   reservationsForHolder,
@@ -47,6 +50,9 @@ import {
 } from '../system-settings/system-settings.service';
 import { getDomain, loadStore, updateStore } from './store';
 import { PartnerStorePersistenceService } from './partner-store-persistence.service';
+import { assertHealthUnitPatch, networkMovlyVertical } from './movly-vertical';
+import { GoogleCalendarSyncService } from '../health-calendar/google-calendar-sync.service';
+import type { MovlyVertical } from './types';
 import { assertUnitAccess, filterStoreByUnitIds } from './partnerAccess';
 import {
   formatOpenHoursSummary,
@@ -109,10 +115,10 @@ function scopeFromQuery(scope?: string): UnitScope {
   return scope === 'all' ? 'all' : 'single';
 }
 
-function scopedStore(unitIds?: string[]): ApiStore {
+function scopedStore(unitIds?: string[], vertical?: MovlyVertical): ApiStore {
   const store = loadStore();
   if (!unitIds?.length) return store;
-  return filterStoreByUnitIds(store, unitIds);
+  return filterStoreByUnitIds(store, unitIds, vertical);
 }
 
 @Injectable()
@@ -134,6 +140,8 @@ export class PartnerService {
     private readonly connectReceivables: Repository<AccountReceivable>,
     private readonly partnerStorePersistence: PartnerStorePersistenceService,
     private readonly partnerAccess: PartnerAccessService,
+    @Inject(forwardRef(() => GoogleCalendarSyncService))
+    private readonly googleCalendarSync: GoogleCalendarSyncService,
   ) {}
 
   private async ensureOperationalStoreReady(): Promise<void> {
@@ -195,8 +203,9 @@ export class PartnerService {
     };
   }
 
-  async getDomain() {
+  async getDomain(vertical?: MovlyVertical) {
     const domain = getDomain() as Record<string, unknown>;
+    const catalog = vertical === 'health' ? 'health' : 'wellness';
     const maxRadiusKm = getCheckInMaxRadiusKmFromMemory();
     const gymSwitchMinCheckinsAtUnit = getGymSwitchMinCheckinsAtUnitFromMemory();
     const checkInGeo =
@@ -205,18 +214,31 @@ export class PartnerService {
         : {};
     return {
       ...domain,
-      modalityCatalog: await this.modalities.listActiveNames(),
+      modalityCatalog: await this.modalities.listActiveNames(catalog),
       checkInMaxRadiusKm: maxRadiusKm,
       checkInGeo: { ...checkInGeo, maxRadiusKm },
       gymSwitchMinCheckinsAtUnit,
     };
   }
 
-  getBootstrap(unitIds?: string[]) {
-    if (unitIds?.length) {
-      this.admin.ensureUnitHeroPhotos(unitIds);
+  getBootstrap(unitIds?: string[], vertical?: MovlyVertical) {
+    if (!unitIds?.length) {
+      return {
+        networkId: '',
+        networkName: '',
+        activeUnitId: '',
+        units: [],
+        students: [],
+        payoutsByUnit: {},
+        payoutHistoryByUnit: {},
+        checkInLog: [],
+      };
     }
-    const store = scopedStore(unitIds);
+    const scopedIds = scopedStore(unitIds, vertical).units.map((u) => u.id);
+    if (scopedIds.length) {
+      this.admin.ensureUnitHeroPhotos(scopedIds);
+    }
+    const store = scopedStore(unitIds, vertical);
     return {
       ...portalFeeFieldsFromStore(store),
       networkId: store.networkId,
@@ -230,8 +252,8 @@ export class PartnerService {
     };
   }
 
-  getPortal(scope?: string, unitIds?: string[]) {
-    const store = scopedStore(unitIds);
+  getPortal(scope?: string, unitIds?: string[], vertical?: MovlyVertical) {
+    const store = scopedStore(unitIds, vertical);
     return portalPayloadFromStore(store, true, scopeFromQuery(scope));
   }
 
@@ -308,6 +330,9 @@ export class PartnerService {
         acafAssociate: { ...merged.acafAssociate, partnerTouchedAt: touchedAt },
       };
     }
+
+    const storeBefore = loadStore();
+    assertHealthUnitPatch(storeBefore, merged);
 
     const store = updateStore((s) => {
       const idx = s.units.findIndex((u) => u.id === unitId);
@@ -889,19 +914,102 @@ export class PartnerService {
 
   async putModalitySlotOverrides(
     unitId: string,
-    body: { overrides: ModalitySlotOverride[] },
+    body: {
+      overrides: ModalitySlotOverride[];
+      googleSyncSlot?: {
+        occurrenceDate: string;
+        slotTemplateId?: string;
+        overrideId?: string;
+        occurrenceKey?: string;
+        removeFromGoogle?: boolean;
+      };
+    },
     unitIds?: string[],
+    platformUserId?: string,
   ) {
     if (unitIds?.length) assertUnitAccess(unitId, unitIds);
     const store = loadStore();
     const unit = store.units.find((u) => u.id === unitId);
     if (!unit) throw new NotFoundException('Unidade não encontrada.');
+    const scheduleBeforeSave = await this.unitSchedule.getSchedule(unitId, unit);
+    let googleSyncOccurrenceKey = body.googleSyncSlot?.occurrenceKey?.trim();
+    const syncOverrideId = body.googleSyncSlot?.overrideId?.trim();
+    if (!googleSyncOccurrenceKey && syncOverrideId) {
+      const removedOverrides = scheduleBeforeSave.overrides.filter(
+        (o) => !body.overrides.some((n) => n.id === o.id),
+      );
+      const prev =
+        removedOverrides.find((o) => o.id === syncOverrideId) ??
+        scheduleBeforeSave.overrides.find((o) => o.id === syncOverrideId);
+      if (prev) {
+        googleSyncOccurrenceKey = buildOccurrenceKey({
+          occurrenceDate: prev.date,
+          startTime: prev.startTime,
+          endTime: prev.endTime,
+          modality: prev.modality,
+          slotTemplateId: prev.slotTemplateId,
+          overrideId: prev.id,
+        });
+      }
+    }
     const saved = await this.unitSchedule.saveOverrides(unit, body.overrides);
     const unitWithSchedule = this.unitSchedule.attachToUnit(unit, saved);
+    let googleCalendarSynced: boolean | undefined;
+    let googleSyncError: string | undefined;
+    if (body.googleSyncSlot && platformUserId?.trim()) {
+      const network = store.networks.find((n) => n.id === unit.networkId);
+      if (network && networkMovlyVertical(network) === 'health') {
+        const result = await this.googleCalendarSync.syncAvailabilitySlotOnGoogle(
+          platformUserId.trim(),
+          unitId,
+          body.googleSyncSlot.occurrenceDate,
+          {
+            slotTemplateId: body.googleSyncSlot.slotTemplateId,
+            overrideId: body.googleSyncSlot.overrideId,
+            occurrenceKey: googleSyncOccurrenceKey,
+            removeFromGoogle: body.googleSyncSlot.removeFromGoogle === true,
+          },
+        );
+        googleCalendarSynced = result.googleSynced;
+        if (!result.googleSynced) {
+          googleSyncError = result.errorMessage;
+        }
+      }
+    }
     return {
       ...saved,
       scheduledModalities: getScheduledModalities(unitWithSchedule),
+      googleCalendarSynced,
+      googleSyncError,
     };
+  }
+
+  async syncModalitySlotOnGoogle(
+    unitId: string,
+    body: { occurrenceDate: string; slotTemplateId: string },
+    unitIds: string[] | undefined,
+    platformUserId: string,
+  ) {
+    if (unitIds?.length) assertUnitAccess(unitId, unitIds);
+    const store = loadStore();
+    const unit = store.units.find((u) => u.id === unitId);
+    if (!unit) throw new NotFoundException('Unidade não encontrada.');
+    const network = store.networks.find((n) => n.id === unit.networkId);
+    if (!network || networkMovlyVertical(network) !== 'health') {
+      throw new BadRequestException('Sincronização de slot com Google só na vertical saúde.');
+    }
+    const date = body.occurrenceDate?.trim();
+    const slotTemplateId = body.slotTemplateId?.trim();
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new BadRequestException('occurrenceDate (YYYY-MM-DD) é obrigatório.');
+    }
+    if (!slotTemplateId) throw new BadRequestException('slotTemplateId é obrigatório.');
+    return this.googleCalendarSync.syncAvailabilitySlotOnGoogle(
+      platformUserId,
+      unitId,
+      date,
+      { slotTemplateId },
+    );
   }
 
   getModalityReservations(

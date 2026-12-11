@@ -10,6 +10,8 @@ export const EVOLUTION_INBOUND_WEBHOOK_PATH = '/api/public/evolution/webhook';
 export const SYSTEM_SETTING_KEYS = {
   connectFeePercent: 'connectFeePercent',
   dailyFeePercent: 'dailyFeePercent',
+  /** Taxa única de repasse da vertical Saúde (consultas/diárias) — independente do Wellness. */
+  healthFeePercent: 'healthFeePercent',
   checkInMaxRadiusKm: 'checkInMaxRadiusKm',
   gymSwitchMinCheckinsAtUnit: 'gymSwitchMinCheckinsAtUnit',
   evolutionApiBaseUrl: 'evolutionApiBaseUrl',
@@ -31,6 +33,7 @@ export type EvolutionPlatformConfig = {
 export type SystemSettingsAdminSnapshot = {
   connectFeePercent: number;
   dailyFeePercent: number;
+  healthFeePercent: number;
   checkInMaxRadiusKm: number;
   gymSwitchMinCheckinsAtUnit: number;
   evolutionApiBaseUrl: string;
@@ -75,6 +78,12 @@ export function getDailyFeePercentFromMemory(): number {
   const mem = getSystemSetting(SYSTEM_SETTING_KEYS.dailyFeePercent);
   if (mem != null && mem !== '') return parseFeePercent(mem, getConnectFeePercentFromMemory());
   return getConnectFeePercentFromMemory();
+}
+
+export function getHealthFeePercentFromMemory(): number {
+  const mem = getSystemSetting(SYSTEM_SETTING_KEYS.healthFeePercent);
+  if (mem != null && mem !== '') return parseFeePercent(mem, 20);
+  return 20;
 }
 
 export function parseCheckInMaxRadiusKm(raw: string | number | null | undefined, fallback: number): number {
@@ -174,6 +183,7 @@ export class SystemSettingsService implements OnModuleInit {
     const defaults: Array<[string, string]> = [
       [SYSTEM_SETTING_KEYS.connectFeePercent, feeDefault],
       [SYSTEM_SETTING_KEYS.dailyFeePercent, String(domain.dailyFeePercent ?? feeDefault)],
+      [SYSTEM_SETTING_KEYS.healthFeePercent, String(domain.dailyFeePercent ?? feeDefault)],
       [SYSTEM_SETTING_KEYS.checkInMaxRadiusKm, checkInDefault],
       [SYSTEM_SETTING_KEYS.gymSwitchMinCheckinsAtUnit, String(DEFAULT_GYM_SWITCH_MIN_CHECKINS_AT_UNIT)],
       [SYSTEM_SETTING_KEYS.evolutionApiBaseUrl, String(domain.evolutionApiBaseUrl ?? '').trim()],
@@ -184,7 +194,9 @@ export class SystemSettingsService implements OnModuleInit {
       const existing = await this.get(key);
       if (existing != null) continue;
       const isFee =
-        key === SYSTEM_SETTING_KEYS.connectFeePercent || key === SYSTEM_SETTING_KEYS.dailyFeePercent;
+        key === SYSTEM_SETTING_KEYS.connectFeePercent ||
+        key === SYSTEM_SETTING_KEYS.dailyFeePercent ||
+        key === SYSTEM_SETTING_KEYS.healthFeePercent;
       const isCheckInRadius = key === SYSTEM_SETTING_KEYS.checkInMaxRadiusKm;
       const isGymSwitchMin = key === SYSTEM_SETTING_KEYS.gymSwitchMinCheckinsAtUnit;
       if (isFee || isCheckInRadius || isGymSwitchMin || value) {
@@ -230,6 +242,10 @@ export class SystemSettingsService implements OnModuleInit {
       await this.get(SYSTEM_SETTING_KEYS.dailyFeePercent),
       connectFeePercent,
     );
+    const healthFeePercent = parseFeePercent(
+      await this.get(SYSTEM_SETTING_KEYS.healthFeePercent),
+      dailyFeePercent,
+    );
 
     const urlRaw = (await this.get(SYSTEM_SETTING_KEYS.evolutionApiBaseUrl))?.trim() ?? '';
     let evolutionApiBaseUrl = '';
@@ -251,6 +267,7 @@ export class SystemSettingsService implements OnModuleInit {
     return {
       connectFeePercent,
       dailyFeePercent,
+      healthFeePercent,
       checkInMaxRadiusKm,
       gymSwitchMinCheckinsAtUnit,
       evolutionApiBaseUrl,

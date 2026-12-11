@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { JobRunnerService } from '../jobs/job-runner.service';
 import { EvolutionMessageMediaStorageService } from './evolution-message-media-storage.service';
 import { EvolutionInstancesService } from './evolution-instances.service';
 import { EvolutionInboxService } from './evolution-inbox.service';
@@ -39,17 +40,17 @@ export class EvolutionInboxJobsScheduler implements OnModuleInit {
     private readonly inbox: EvolutionInboxService,
     @InjectRepository(EvolutionInstance)
     private readonly instances: Repository<EvolutionInstance>,
+    private readonly jobRunner: JobRunnerService,
   ) {}
 
   onModuleInit() {
-    const enabled = this.jobsEnabled();
-    if (!enabled) {
-      this.logger.log('Jobs Evolution inbox/mídia desabilitados (EVOLUTION_INBOX_JOBS_ENABLED=0).');
-      return;
-    }
-    void this.tick();
-    setInterval(() => void this.tick(), JOB_TICK_MS);
-    this.logger.log('Jobs Evolution inbox/mídia agendados (tick 15 min).');
+    this.jobRunner.registerInterval({
+      jobId: 'evolution-inbox-media',
+      intervalMs: JOB_TICK_MS,
+      envEnabled: () => this.jobsEnabled(),
+      handler: () => this.tick(),
+    });
+    this.logger.log('Jobs Evolution inbox/mídia registrados no job runner (tick 15 min).');
   }
 
   private jobsEnabled(): boolean {

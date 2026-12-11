@@ -48,6 +48,11 @@ export class AdminController {
     return this.admin.getOverview();
   }
 
+  @Get('partners/vertical-kpis')
+  partnersVerticalKpis() {
+    return this.admin.getPartnersVerticalKpis();
+  }
+
   @Get('associations/:id/users')
   listAssociationPortalUsers(@Param('id') id: string) {
     return this.admin.listAssociationPortalUsers(id);
@@ -61,9 +66,19 @@ export class AdminController {
   @Post('networks')
   createNetwork(
     @Req() req: AuthRequest,
-    @Body() body: { name: string; social?: Partial<NetworkSocialContacts> },
+    @Body()
+    body: {
+      name: string;
+      social?: Partial<NetworkSocialContacts>;
+      movlyVertical?: 'fitness' | 'health';
+    },
   ) {
-    return this.admin.createNetwork(body.name, body.social, req.user.userId);
+    return this.admin.createNetwork(
+      body.name,
+      body.social,
+      req.user.userId,
+      body.movlyVertical,
+    );
   }
 
   @Patch('networks/:id')
@@ -72,6 +87,7 @@ export class AdminController {
     @Body()
     body: {
       name?: string;
+      movlyVertical?: 'fitness' | 'health';
       logoUrl?: string | null;
       social?: Partial<NetworkSocialContacts>;
       connectFeePercentOverride?: number | null;
@@ -79,6 +95,7 @@ export class AdminController {
       partnerContactEmail?: string | null;
       partnerContactName?: string | null;
       partnerContactPhone?: string | null;
+      partnerContacts?: unknown;
     },
   ) {
     return this.admin.updateNetwork(id, body);
@@ -505,6 +522,7 @@ export class AdminController {
     body: {
       connectFeePercent?: number;
       dailyFeePercent?: number;
+      healthFeePercent?: number;
       checkInMaxRadiusKm?: number;
       gymSwitchMinCheckinsAtUnit?: number;
       corporateBenefitPerMonth?: number;
@@ -526,18 +544,20 @@ export class AdminController {
   }
 
   @Get('modalities')
-  listModalities() {
-    return this.admin.listModalities();
+  listModalities(@Query('catalog') catalog?: string) {
+    return this.admin.listModalities(
+      catalog === 'health' ? 'health' : 'wellness',
+    );
   }
 
   @Post('modalities')
-  createModality(@Body() body: { name: string }) {
-    return this.admin.createModality(body.name);
+  createModality(@Body() body: { name: string; catalog?: 'wellness' | 'health' }) {
+    return this.admin.createModality(body.name, body.catalog);
   }
 
   @Put('modalities/reorder')
-  reorderModalities(@Body() body: { ids: string[] }) {
-    return this.admin.reorderModalities(body.ids ?? []);
+  reorderModalities(@Body() body: { ids: string[]; catalog?: 'wellness' | 'health' }) {
+    return this.admin.reorderModalities(body.ids ?? [], body.catalog);
   }
 
   @Patch('modalities/:id')

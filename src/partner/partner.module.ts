@@ -23,7 +23,6 @@ import { AcafAssociatesImportService } from './acaf-associates-import.service';
 import { PartnerStorePersistenceService } from './partner-store-persistence.service';
 import { PartnerAuthModule } from '../partner-auth/partner-auth.module';
 import { MemberAuthModule } from '../member-auth/member-auth.module';
-import { AssociateRepasseDailyScheduler } from './associate-repasse-daily.scheduler';
 import { SystemSettingsModule } from '../system-settings/system-settings.module';
 import { EvolutionInstance } from '../evolution/evolution-instance.entity';
 import { CompanyInvoice } from '../corporate/company-invoice.entity';
@@ -32,9 +31,12 @@ import { AssociationsModule } from '../associations/associations.module';
 import { AssociateStoreMigrationService } from '../associations/associate-store-migration.service';
 import { AsaasModule } from '../asaas/asaas.module';
 import { FinanceModule } from '../finance/finance.module';
+import { HealthProfessional } from '../health-partner/health-professional.entity';
+import { HealthCalendarModule } from '../health-calendar/health-calendar.module';
 
 @Module({
   imports: [
+    forwardRef(() => HealthCalendarModule),
     forwardRef(() => AsaasModule),
     forwardRef(() => FinanceModule),
     forwardRef(() => AssociationsModule),
@@ -50,6 +52,7 @@ import { FinanceModule } from '../finance/finance.module';
       EvolutionInstance,
       CompanyInvoice,
       CorporateTermsAcceptance,
+      HealthProfessional,
     ]),
     AddressesModule,
     StorageModule,
@@ -68,7 +71,6 @@ import { FinanceModule } from '../finance/finance.module';
     UnitScheduleService,
     UnitCoordinatesService,
     AcafAssociatesImportService,
-    AssociateRepasseDailyScheduler,
     AssociateStoreMigrationService,
   ],
   exports: [

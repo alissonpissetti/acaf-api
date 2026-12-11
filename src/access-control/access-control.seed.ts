@@ -19,13 +19,13 @@ export type SeedModule = {
 export const ASSOCIACOES_CADASTRO_ROUTE = '/m/sistema/associacoes';
 
 /** Itens de menu substituídos no seed — desativados na sync para não duplicar na sidebar. */
-export const RETIRED_NAV_ITEM_SLUGS = ['cadastro-associacoes'] as const;
+export const RETIRED_NAV_ITEM_SLUGS = ['cadastro-associacoes', 'movly-saude'] as const;
 
 export const ACCESS_CONTROL_SEED: SeedModule[] = [
   {
     slug: 'operacao',
     name: 'Operação',
-    description: 'Dashboard e gestão operacional da plataforma',
+    description: 'Dashboard, parceiros, catálogos de modalidades e especialidades e gestão da plataforma',
     icon: 'Activity',
     sortOrder: 1,
     items: [
@@ -51,31 +51,38 @@ export const ACCESS_CONTROL_SEED: SeedModule[] = [
         permissionKey: 'operacao.modalidades',
       },
       {
+        slug: 'especialidades',
+        label: 'Especialidades',
+        route: '/m/operacao/especialidades',
+        sortOrder: 4,
+        permissionKey: 'operacao.especialidades',
+      },
+      {
         slug: 'connect',
         label: 'Planos',
         route: '/m/operacao/planos',
-        sortOrder: 4,
+        sortOrder: 5,
         permissionKey: 'plataforma.connect',
       },
       {
         slug: 'usuarios',
         label: 'Usuários',
         route: '/m/operacao/usuarios',
-        sortOrder: 5,
+        sortOrder: 7,
         permissionKey: 'plataforma.usuarios',
       },
       {
         slug: 'termos-parceiro',
         label: 'Documentos',
         route: '/m/operacao/documentos',
-        sortOrder: 6,
+        sortOrder: 8,
         permissionKey: 'operacao.termos-parceiro',
       },
       {
         slug: 'cronograma',
         label: 'Cronograma',
         route: '/m/operacao/cronograma',
-        sortOrder: 7,
+        sortOrder: 9,
         permissionKey: 'operacao.cronograma',
       },
     ],
@@ -292,6 +299,13 @@ export const ACCESS_CONTROL_SEED: SeedModule[] = [
         route: '/m/sistema/atualizacoes',
         sortOrder: 6,
         permissionKey: 'sistema.changelog',
+      },
+      {
+        slug: 'jobs',
+        label: 'Jobs (cron)',
+        route: 'https://jobs.sejamovly.com',
+        sortOrder: 7,
+        permissionKey: 'jobs.manage',
       },
     ],
   },

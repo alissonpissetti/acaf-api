@@ -152,6 +152,31 @@ export function buildOccurrenceKey(input: {
   return `${input.occurrenceDate}|${input.startTime}|${input.endTime}|${input.modality}|${ref}`;
 }
 
+/** Chave estável do slot na grade (independe de cancelamento do dia). */
+export function occurrenceKeyForTemplateOnDate(
+  unit: GymUnit,
+  occurrenceDate: string,
+  slotTemplateId: string,
+): string | null {
+  const template = (unit.modalitySlotTemplates ?? []).find(
+    (t) => t.id === slotTemplateId && t.active !== false,
+  );
+  if (!template) return null;
+  const patch = unit.modalitySlotOverrides?.find(
+    (o) => o.kind === 'patch' && o.date === occurrenceDate && o.slotTemplateId === slotTemplateId,
+  );
+  const startTime = patch?.startTime ?? template.startTime;
+  const endTime = patch?.endTime ?? template.endTime;
+  const modality = patch?.modality?.trim() || template.modality;
+  return buildOccurrenceKey({
+    occurrenceDate,
+    startTime,
+    endTime,
+    modality,
+    slotTemplateId,
+  });
+}
+
 function findPatchOverride(
   unit: GymUnit,
   date: string,

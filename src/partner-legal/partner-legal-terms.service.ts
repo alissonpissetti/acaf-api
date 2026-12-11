@@ -23,7 +23,18 @@ import {
   sampleCorporateLegalVariables,
 } from './corporate-legal-template.variables';
 import { CorporateTermsAcceptance } from './corporate-terms-acceptance.entity';
-import { CORPORATE_LEGAL_SLUG_ONBOARDING, PARTNER_LEGAL_SLUG_ONBOARDING } from './partner-legal.constants';
+import {
+  CORPORATE_LEGAL_SLUG_ONBOARDING,
+  HEALTH_PARTNER_LEGAL_SLUG_CLINIC,
+  HEALTH_PARTNER_LEGAL_SLUG_PROFESSIONAL,
+  PARTNER_LEGAL_SLUG_ONBOARDING,
+} from './partner-legal.constants';
+import {
+  DEFAULT_HEALTH_CLINIC_CONTRACT_HTML,
+  DEFAULT_HEALTH_CLINIC_CONTRACT_TITLE,
+  DEFAULT_HEALTH_PROFESSIONAL_CONTRACT_HTML,
+  DEFAULT_HEALTH_PROFESSIONAL_CONTRACT_TITLE,
+} from './health-partner-legal-template.variables';
 import {
   DEFAULT_CUSTOM_DOCUMENT_HTML,
   DEFAULT_CUSTOM_DOCUMENT_TITLE,
@@ -137,6 +148,8 @@ export class PartnerLegalTermsService implements OnModuleInit {
   async onModuleInit(): Promise<void> {
     await this.ensureSeedOnboardingDocument();
     await this.ensureSeedCorporateOnboardingDocument();
+    await this.ensureSeedHealthPartnerProfessionalDocument();
+    await this.ensureSeedHealthPartnerClinicDocument();
   }
 
   private async ensureSeedOnboardingDocument(): Promise<void> {
@@ -159,6 +172,49 @@ export class PartnerLegalTermsService implements OnModuleInit {
         active: true,
         effectiveAt: now,
       }),
+    );
+  }
+
+  private async ensureSeedHealthDocument(
+    slug: string,
+    title: string,
+    contentHtml: string,
+  ): Promise<void> {
+    const existing = await this.documents.findOne({
+      where: { slug, active: true },
+    });
+    if (existing?.publishedAt) return;
+
+    const any = await this.documents.count({ where: { slug } });
+    if (any > 0) return;
+
+    const now = new Date();
+    await this.documents.save(
+      this.documents.create({
+        slug,
+        title,
+        contentHtml,
+        version: 1,
+        publishedAt: now,
+        active: true,
+        effectiveAt: now,
+      }),
+    );
+  }
+
+  private async ensureSeedHealthPartnerProfessionalDocument(): Promise<void> {
+    await this.ensureSeedHealthDocument(
+      HEALTH_PARTNER_LEGAL_SLUG_PROFESSIONAL,
+      DEFAULT_HEALTH_PROFESSIONAL_CONTRACT_TITLE,
+      DEFAULT_HEALTH_PROFESSIONAL_CONTRACT_HTML,
+    );
+  }
+
+  private async ensureSeedHealthPartnerClinicDocument(): Promise<void> {
+    await this.ensureSeedHealthDocument(
+      HEALTH_PARTNER_LEGAL_SLUG_CLINIC,
+      DEFAULT_HEALTH_CLINIC_CONTRACT_TITLE,
+      DEFAULT_HEALTH_CLINIC_CONTRACT_HTML,
     );
   }
 
@@ -320,12 +376,13 @@ export class PartnerLegalTermsService implements OnModuleInit {
     return { name: safe.name, email: safe.email, cpf: safe.cpf };
   }
 
-  async renderOnboardingTermsForPartner(
+  async renderOnboardingTermsForPartnerBySlug(
+    slug: string,
     partnerUserId: string,
     unitIds: string[],
   ): Promise<PartnerLegalDocumentPublic> {
     const networkId = this.resolveNetworkIdFromUnitIds(unitIds);
-    const published = await this.getPublishedDocument(PARTNER_LEGAL_SLUG_ONBOARDING);
+    const published = await this.getPublishedDocument(slug);
     if (!published?.publishedAt) {
       throw new NotFoundException('Termos não encontrados ou ainda não publicados.');
     }
@@ -337,6 +394,17 @@ export class PartnerLegalTermsService implements OnModuleInit {
     });
     const contentHtml = renderPartnerLegalTemplate(published.contentHtml, vars);
     return this.toPublic(published, contentHtml);
+  }
+
+  async renderOnboardingTermsForPartner(
+    partnerUserId: string,
+    unitIds: string[],
+  ): Promise<PartnerLegalDocumentPublic> {
+    return this.renderOnboardingTermsForPartnerBySlug(
+      PARTNER_LEGAL_SLUG_ONBOARDING,
+      partnerUserId,
+      unitIds,
+    );
   }
 
   private validateSignatureBody(body: PartnerOnboardingTermsAcceptBody): {

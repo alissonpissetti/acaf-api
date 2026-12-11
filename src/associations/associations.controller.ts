@@ -94,6 +94,9 @@ export class AssociationsController {
       cnpjs?: string[];
       createMissing?: boolean;
       deactivateNotFound?: boolean;
+      catalogCompare?: boolean;
+      listStatus?: boolean;
+      listDesde?: string;
     },
   ) {
     return this.memberConsultSync.sync(id, {
@@ -101,6 +104,9 @@ export class AssociationsController {
       cnpjs: body.cnpjs,
       createMissing: body.createMissing === true,
       deactivateNotFound: body.deactivateNotFound === true,
+      catalogCompare: body.catalogCompare === true,
+      listStatus: body.listStatus,
+      listDesde: body.listDesde,
     });
   }
 }

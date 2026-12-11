@@ -11,6 +11,7 @@ import {
 import { normalizeDailyPassPricingRules } from './dailyPassPricing';
 import { clampCheckInsThisMonth, MAX_DAILY_PASSES_PER_MONTH } from './studentLimits';
 import { normalizeRealisticGymCheckInTimes } from './gymLocalTime';
+import { disablePlanSpecsForHealthUnit, normalizeNetworkMovlyVertical } from './movly-vertical';
 import type { ApiStore, GymUnit, MonthlyPayout } from './types';
 import { currentMonthLabelBr } from './payoutMonth';
 
@@ -21,7 +22,7 @@ function roundDailyStudentPrice(price: number): number {
   return Math.round(price * 100) / 100;
 }
 
-function normalizeUnit(unit: GymUnit): GymUnit {
+function normalizeUnit(unit: GymUnit, store: ApiStore): GymUnit {
   const dailyPassModalities =
     unit.dailyPassModalities && unit.dailyPassModalities.length > 0
       ? unit.dailyPassModalities.filter((m) => unit.modalities.includes(m))
@@ -32,7 +33,7 @@ function normalizeUnit(unit: GymUnit): GymUnit {
       unit.modalities.some((u) => u.toLowerCase() === m.toLowerCase()),
     ),
   }));
-  return {
+  const base = {
     ...unit,
     dailyPassModalities,
     planSpecs,
@@ -46,6 +47,7 @@ function normalizeUnit(unit: GymUnit): GymUnit {
       : unit.openHours,
     dailyPassPricingRules: normalizeDailyPassPricingRules(unit, unit.dailyPassPricingRules),
   };
+  return disablePlanSpecsForHealthUnit(store, base);
 }
 
 /** Store vazio — sem dados demo. */
@@ -72,7 +74,8 @@ export function createEmptyStore(): ApiStore {
 
 /** Normaliza estruturas sem injetar seed demo. */
 export function normalizeStoreSnapshot(store: ApiStore): ApiStore {
-  store.units = (store.units ?? []).map(normalizeUnit);
+  store.networks = (store.networks ?? []).map(normalizeNetworkMovlyVertical);
+  store.units = (store.units ?? []).map((unit) => normalizeUnit(unit, store));
   store.networks = store.networks ?? [];
   store.students = (store.students ?? []).map((s) => {
     let next = s;

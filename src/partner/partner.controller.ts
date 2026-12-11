@@ -28,6 +28,7 @@ import type { CreateUnitInput } from './unitFactory';
 import { AdminService } from './admin.service';
 import { PartnerService } from './partner.service';
 import { AddressesService } from '../addresses/addresses.service';
+import { unitIdsForPartnerRequest, verticalQueryFromRequest } from './partner-request-units';
 
 type PartnerRequest = Request & {
   user: { platformUserId: string; unitIds: string[] };
@@ -64,20 +65,27 @@ export class PartnerController {
   }
 
   @Get('domain')
-  domain() {
-    return this.partner.getDomain();
+  domain(@Req() req: Request) {
+    return this.partner.getDomain(verticalQueryFromRequest(req as PartnerRequest));
   }
 
   @Get('bootstrap')
   @UseGuards(PartnerJwtAuthGuard)
   bootstrap(@Req() req: PartnerRequest) {
-    return this.partner.getBootstrap(req.user.unitIds);
+    return this.partner.getBootstrap(
+      unitIdsForPartnerRequest(req),
+      verticalQueryFromRequest(req),
+    );
   }
 
   @Get('portal')
   @UseGuards(PartnerJwtAuthGuard)
   portal(@Query('scope') scope: string | undefined, @Req() req: PartnerRequest) {
-    return this.partner.getPortal(scope, req.user.unitIds);
+    return this.partner.getPortal(
+      scope,
+      unitIdsForPartnerRequest(req),
+      verticalQueryFromRequest(req),
+    );
   }
 
   @Patch('portal/active-unit')
@@ -86,14 +94,14 @@ export class PartnerController {
     @Body() body: { unitId: string; scope?: string },
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.patchActiveUnit(body.unitId, body.scope, req.user.unitIds);
+    return this.partner.patchActiveUnit(body.unitId, body.scope, unitIdsForPartnerRequest(req));
   }
 
   @Get('partner/network')
   @UseGuards(PartnerJwtAuthGuard)
   @ApiOperation({ summary: 'Dados da rede vinculada às unidades do parceiro' })
   getPartnerNetwork(@Req() req: PartnerRequest) {
-    return this.partner.getPartnerNetwork(req.user.unitIds);
+    return this.partner.getPartnerNetwork(unitIdsForPartnerRequest(req));
   }
 
   @Patch('partner/network')
@@ -103,7 +111,7 @@ export class PartnerController {
     @Body() body: { name?: string; social?: Record<string, string> },
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.patchPartnerNetwork(body ?? {}, req.user.unitIds);
+    return this.partner.patchPartnerNetwork(body ?? {}, unitIdsForPartnerRequest(req));
   }
 
   @Post('partner/network/logo')
@@ -121,7 +129,7 @@ export class PartnerController {
     if (!file) {
       throw new BadRequestException('Envie o arquivo da logo.');
     }
-    return this.partner.uploadPartnerNetworkLogo(file, req.user.unitIds);
+    return this.partner.uploadPartnerNetworkLogo(file, unitIdsForPartnerRequest(req));
   }
 
   @Patch('units/:unitId')
@@ -132,7 +140,7 @@ export class PartnerController {
     @Query('scope') scope: string | undefined,
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.patchUnit(unitId, patch, scope, req.user.unitIds);
+    return this.partner.patchUnit(unitId, patch, scope, unitIdsForPartnerRequest(req));
   }
 
   @Post('units/:unitId/photos/hero')
@@ -150,7 +158,7 @@ export class PartnerController {
     if (!file) {
       throw new BadRequestException('Envie o arquivo da foto de capa.');
     }
-    this.partner.assertPartnerUnitAccess(unitId, req.user.unitIds);
+    this.partner.assertPartnerUnitAccess(unitId, unitIdsForPartnerRequest(req));
     return this.admin.uploadUnitHeroPhoto(unitId, file);
   }
 
@@ -169,14 +177,14 @@ export class PartnerController {
     if (!files?.length) {
       throw new BadRequestException('Envie ao menos uma foto para a galeria.');
     }
-    this.partner.assertPartnerUnitAccess(unitId, req.user.unitIds);
+    this.partner.assertPartnerUnitAccess(unitId, unitIdsForPartnerRequest(req));
     return this.admin.uploadUnitGalleryPhotos(unitId, files);
   }
 
   @Delete('units/:unitId/photos/hero')
   @UseGuards(PartnerJwtAuthGuard)
   removeUnitHeroPhoto(@Param('unitId') unitId: string, @Req() req: PartnerRequest) {
-    this.partner.assertPartnerUnitAccess(unitId, req.user.unitIds);
+    this.partner.assertPartnerUnitAccess(unitId, unitIdsForPartnerRequest(req));
     return this.admin.removeUnitHeroPhoto(unitId);
   }
 
@@ -190,7 +198,7 @@ export class PartnerController {
     if (body.galleryIndex == null || Number.isNaN(Number(body.galleryIndex))) {
       throw new BadRequestException('Informe o índice da foto na galeria.');
     }
-    this.partner.assertPartnerUnitAccess(unitId, req.user.unitIds);
+    this.partner.assertPartnerUnitAccess(unitId, unitIdsForPartnerRequest(req));
     return this.admin.setUnitHeroFromGallery(unitId, body.galleryIndex);
   }
 
@@ -205,7 +213,7 @@ export class PartnerController {
     if (Number.isNaN(parsed)) {
       throw new BadRequestException('Índice da foto inválido.');
     }
-    this.partner.assertPartnerUnitAccess(unitId, req.user.unitIds);
+    this.partner.assertPartnerUnitAccess(unitId, unitIdsForPartnerRequest(req));
     return this.admin.removeUnitGalleryPhoto(unitId, parsed);
   }
 
@@ -222,7 +230,7 @@ export class PartnerController {
     @Query('scope') scope: string | undefined,
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.createUnit(body, scope, req.user.unitIds);
+    return this.partner.createUnit(body, scope, unitIdsForPartnerRequest(req));
   }
 
   @Get('units/:unitId/public')
@@ -245,7 +253,7 @@ export class PartnerController {
       body.unitId,
       body.code,
       body.scope,
-      req.user.unitIds,
+      unitIdsForPartnerRequest(req),
       body.holderName,
     );
   }
@@ -296,7 +304,7 @@ export class PartnerController {
     @Query('scope') scope: string | undefined,
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.getPendingCheckIns(unitId, scope, req.user.unitIds);
+    return this.partner.getPendingCheckIns(unitId, scope, unitIdsForPartnerRequest(req));
   }
 
   @Post('check-ins/pending/:id/approve')
@@ -306,7 +314,7 @@ export class PartnerController {
     @Body() body: { unitId: string; scope?: string },
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.approvePending(id, body.unitId, body.scope, req.user.unitIds);
+    return this.partner.approvePending(id, body.unitId, body.scope, unitIdsForPartnerRequest(req));
   }
 
   @Post('check-ins/pending/:id/dismiss')
@@ -316,13 +324,13 @@ export class PartnerController {
     @Body() body: { unitId: string; scope?: string },
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.dismissPending(id, body.unitId, body.scope, req.user.unitIds);
+    return this.partner.dismissPending(id, body.unitId, body.scope, unitIdsForPartnerRequest(req));
   }
 
   @Get('units/:unitId/modality-slots')
   @UseGuards(PartnerJwtAuthGuard)
   getModalitySlots(@Param('unitId') unitId: string, @Req() req: PartnerRequest) {
-    return this.partner.getModalitySlots(unitId, req.user.unitIds);
+    return this.partner.getModalitySlots(unitId, unitIdsForPartnerRequest(req));
   }
 
   @Put('units/:unitId/modality-slots')
@@ -332,17 +340,49 @@ export class PartnerController {
     @Body() body: { templates: ModalitySlotTemplate[]; instructors?: string[] },
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.putModalitySlots(unitId, body, req.user.unitIds);
+    return this.partner.putModalitySlots(unitId, body, unitIdsForPartnerRequest(req));
   }
 
   @Put('units/:unitId/modality-slot-overrides')
   @UseGuards(PartnerJwtAuthGuard)
   putModalitySlotOverrides(
     @Param('unitId') unitId: string,
-    @Body() body: { overrides: ModalitySlotOverride[] },
+    @Body()
+    body: {
+      overrides: ModalitySlotOverride[];
+      googleSyncSlot?: {
+        occurrenceDate: string;
+        slotTemplateId?: string;
+        overrideId?: string;
+        occurrenceKey?: string;
+        removeFromGoogle?: boolean;
+      };
+    },
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.putModalitySlotOverrides(unitId, body, req.user.unitIds);
+    return this.partner.putModalitySlotOverrides(
+      unitId,
+      body,
+      unitIdsForPartnerRequest(req),
+      req.user.platformUserId,
+    );
+  }
+
+  @Post('units/:unitId/modality-slot-google-sync')
+  @UseGuards(PartnerJwtAuthGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Sincroniza um horário da grade com o Google Agenda (saúde)' })
+  syncModalitySlotGoogle(
+    @Param('unitId') unitId: string,
+    @Body() body: { occurrenceDate: string; slotTemplateId: string },
+    @Req() req: PartnerRequest,
+  ) {
+    return this.partner.syncModalitySlotOnGoogle(
+      unitId,
+      body,
+      unitIdsForPartnerRequest(req),
+      req.user.platformUserId,
+    );
   }
 
   @Get('units/:unitId/modality-reservations')
@@ -354,7 +394,7 @@ export class PartnerController {
     @Query('to') to: string | undefined,
     @Req() req: PartnerRequest,
   ) {
-    return this.partner.getModalityReservations(unitId, { date, from, to }, req.user.unitIds);
+    return this.partner.getModalityReservations(unitId, { date, from, to }, unitIdsForPartnerRequest(req));
   }
 
   @Get('units/:unitId/modality-availability')
@@ -461,7 +501,7 @@ export class PartnerController {
       'MVP cartão adiantado — recebíveis de assinatura vinculados às unidades do parceiro (flag CONNECT_FINANCE_PARTNER_ADVANCE_ENABLED)',
   })
   getConnectAdvanceFinancePreview(@Req() req: PartnerRequest) {
-    return this.partner.getConnectAdvanceFinancePreview(req.user.unitIds);
+    return this.partner.getConnectAdvanceFinancePreview(unitIdsForPartnerRequest(req));
   }
 
   @Get('connect/billing-statement')
@@ -736,7 +776,7 @@ export class PartnerController {
   @Get('clients')
   @UseGuards(PartnerJwtAuthGuard)
   listClients(@Query('scope') scope: string | undefined, @Req() req: PartnerRequest) {
-    return { clients: this.partner.listClients(scope, req.user.unitIds) };
+    return { clients: this.partner.listClients(scope, unitIdsForPartnerRequest(req)) };
   }
 
   @Get('clients/:holderKey')
@@ -747,7 +787,7 @@ export class PartnerController {
     @Req() req: PartnerRequest,
   ) {
     const decoded = decodeURIComponent(holderKey);
-    const client = this.partner.getClient(decoded, scope, req.user.unitIds);
+    const client = this.partner.getClient(decoded, scope, unitIdsForPartnerRequest(req));
     if (!client) {
       throw new BadRequestException('Cliente não encontrado.');
     }

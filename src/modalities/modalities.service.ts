@@ -7,6 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Modality } from './modality.entity';
+import { ModalityCatalog, parseModalityCatalog } from './modality-catalog';
 
 function normalizeName(name: string): string {
   return name.trim().replace(/\s+/g, ' ');
@@ -19,13 +20,18 @@ export class ModalitiesService {
     private readonly repo: Repository<Modality>,
   ) {}
 
-  async findAll(): Promise<Modality[]> {
-    return this.repo.find({ order: { sortOrder: 'ASC', name: 'ASC' } });
+  async findAll(catalog: ModalityCatalog = 'wellness'): Promise<Modality[]> {
+    const cat = parseModalityCatalog(catalog);
+    return this.repo.find({
+      where: { catalog: cat },
+      order: { sortOrder: 'ASC', name: 'ASC' },
+    });
   }
 
-  async listActiveNames(): Promise<string[]> {
+  async listActiveNames(catalog: ModalityCatalog = 'wellness'): Promise<string[]> {
+    const cat = parseModalityCatalog(catalog);
     const rows = await this.repo.find({
-      where: { active: true },
+      where: { active: true, catalog: cat },
       order: { sortOrder: 'ASC', name: 'ASC' },
     });
     return rows.map((row) => row.name);
@@ -37,32 +43,44 @@ export class ModalitiesService {
     return row;
   }
 
-  private async assertUniqueName(name: string, excludeId?: string): Promise<void> {
-    const rows = await this.repo.find({ select: ['id', 'name'] });
+  private async assertUniqueName(
+    name: string,
+    catalog: ModalityCatalog,
+    excludeId?: string,
+  ): Promise<void> {
+    const rows = await this.repo.find({
+      where: { catalog },
+      select: ['id', 'name'],
+    });
     const key = name.toLowerCase();
     const clash = rows.find(
       (row) => row.id !== excludeId && row.name.toLowerCase() === key,
     );
     if (clash) {
-      throw new ConflictException('Já existe uma modalidade com este nome.');
+      const label = catalog === 'health' ? 'especialidade' : 'modalidade';
+      throw new ConflictException(`Já existe uma ${label} com este nome neste catálogo.`);
     }
   }
 
-  async create(name: string): Promise<Modality> {
+  async create(name: string, catalog: ModalityCatalog = 'wellness'): Promise<Modality> {
+    const cat = parseModalityCatalog(catalog);
     const normalized = normalizeName(name);
     if (!normalized) {
-      throw new BadRequestException('Informe o nome da modalidade.');
+      throw new BadRequestException(
+        cat === 'health' ? 'Informe o nome da especialidade.' : 'Informe o nome da modalidade.',
+      );
     }
-    await this.assertUniqueName(normalized);
+    await this.assertUniqueName(normalized, cat);
 
     const [last] = await this.repo.find({
+      where: { catalog: cat },
       order: { sortOrder: 'DESC' },
       take: 1,
     });
     const sortOrder = (last?.sortOrder ?? -1) + 1;
 
     return this.repo.save(
-      this.repo.create({ name: normalized, sortOrder, active: true }),
+      this.repo.create({ name: normalized, sortOrder, active: true, catalog: cat }),
     );
   }
 
@@ -75,9 +93,13 @@ export class ModalitiesService {
     if (patch.name != null) {
       const normalized = normalizeName(patch.name);
       if (!normalized) {
-        throw new BadRequestException('Informe o nome da modalidade.');
+        throw new BadRequestException(
+          row.catalog === 'health'
+            ? 'Informe o nome da especialidade.'
+            : 'Informe o nome da modalidade.',
+        );
       }
-      await this.assertUniqueName(normalized, id);
+      await this.assertUniqueName(normalized, row.catalog, id);
       row.name = normalized;
     }
     if (patch.sortOrder != null) {
@@ -95,12 +117,13 @@ export class ModalitiesService {
     await this.repo.remove(row);
   }
 
-  async reorder(ids: string[]): Promise<Modality[]> {
+  async reorder(ids: string[], catalog: ModalityCatalog = 'wellness'): Promise<Modality[]> {
     if (!ids.length) {
       throw new BadRequestException('Informe a ordem das modalidades.');
     }
 
-    const rows = await this.findAll();
+    const cat = parseModalityCatalog(catalog);
+    const rows = await this.findAll(cat);
     const byId = new Map(rows.map((row) => [row.id, row]));
 
     for (const id of ids) {
@@ -110,7 +133,11 @@ export class ModalitiesService {
     }
 
     if (ids.length !== rows.length) {
-      throw new BadRequestException('A ordenação deve incluir todas as modalidades.');
+      throw new BadRequestException(
+        cat === 'health'
+          ? 'A ordenação deve incluir todas as especialidades.'
+          : 'A ordenação deve incluir todas as modalidades.',
+      );
     }
 
     await this.repo.manager.transaction(async (manager) => {
@@ -119,6 +146,6 @@ export class ModalitiesService {
       }
     });
 
-    return this.findAll();
+    return this.findAll(cat);
   }
 }

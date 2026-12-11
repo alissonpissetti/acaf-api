@@ -21,10 +21,8 @@ import { SocialPostsBufferService } from './social-posts-buffer.service';
 import { SocialPostsMigrationService } from './social-posts-migration.service';
 import { SocialPostsSeedService } from './social-posts-seed.service';
 import { SocialPostsService } from './social-posts.service';
-import { SocialPostsManualReminderScheduler } from './social-posts-manual-reminder.scheduler';
 import { SocialPostsManualReminderService } from './social-posts-manual-reminder.service';
 import { SocialPostsNotificationsService } from './social-posts-notifications.service';
-import { SocialPostsSyncScheduler } from './social-posts-sync.scheduler';
 
 @Module({
   imports: [
@@ -52,11 +50,9 @@ import { SocialPostsSyncScheduler } from './social-posts-sync.scheduler';
     SocialPostsSeedService,
     SocialPostsMigrationService,
     SocialPostsBufferService,
-    SocialPostsSyncScheduler,
     SocialPostsManualReminderService,
-    SocialPostsManualReminderScheduler,
     BufferClient,
   ],
-  exports: [SocialPostsService],
+  exports: [SocialPostsService, SocialPostsBufferService, SocialPostsManualReminderService],
 })
 export class SocialPostsModule {}

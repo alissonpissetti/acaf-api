@@ -81,17 +81,32 @@ await ds.query(`
   CREATE TABLE IF NOT EXISTS acaf_modalities (
     id char(36) NOT NULL,
     name varchar(120) NOT NULL,
+    catalog varchar(16) NOT NULL DEFAULT 'wellness',
     sort_order int NOT NULL DEFAULT 0,
     active tinyint NOT NULL DEFAULT 1,
     created_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
     updated_at datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
     PRIMARY KEY (id),
-    UNIQUE KEY UQ_acaf_modalities_name (name)
+    UNIQUE KEY UQ_acaf_modalities_name_catalog (name, catalog)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
 `);
 
+if (
+  !(
+    await ds.query(
+      `SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'acaf_modalities' AND column_name = 'catalog' LIMIT 1`,
+    )
+  ).length
+) {
+  await ds.query(`
+    ALTER TABLE acaf_modalities
+    ADD COLUMN catalog VARCHAR(16) NOT NULL DEFAULT 'wellness' AFTER name
+  `);
+  await ds.query(`UPDATE acaf_modalities SET catalog = 'wellness' WHERE catalog IS NULL OR catalog = ''`);
+}
+
 const existingRows = await ds.query(
-  'SELECT id, name, sort_order FROM acaf_modalities ORDER BY sort_order ASC, name ASC',
+  `SELECT id, name, sort_order FROM acaf_modalities WHERE catalog = 'wellness' ORDER BY sort_order ASC, name ASC`,
 );
 const byKey = new Map(existingRows.map((row) => [nameKey(row.name), row]));
 
@@ -111,7 +126,7 @@ for (const name of names) {
   sortCursor += 1;
   const id = randomUUID();
   await ds.query(
-    'INSERT INTO acaf_modalities (id, name, sort_order, active) VALUES (?, ?, ?, 1)',
+    `INSERT INTO acaf_modalities (id, name, catalog, sort_order, active) VALUES (?, ?, 'wellness', ?, 1)`,
     [id, name, sortCursor],
   );
   byKey.set(key, { id, name, sort_order: sortCursor });

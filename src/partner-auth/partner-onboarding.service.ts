@@ -1,10 +1,12 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
   UnauthorizedException,
+  forwardRef,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -16,10 +18,18 @@ import { MailService } from '../mail/mail.service';
 import { SmsService } from '../sms/sms.service';
 import { PartnerAccessService } from '../platform-users/partner-access.service';
 import { loadStore, updateStore } from '../partner/store';
+import { networkMovlyVertical } from '../partner/movly-vertical';
 import type { AdminNetwork, ApiStore } from '../partner/types';
 import { UserRole, userHasRole } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
-import { isValidCnpj, isValidMobilePhone, normalizeCnpj, normalizeMobilePhone } from '../users/person.utils';
+import {
+  isValidCnpj,
+  isValidCpf,
+  isValidMobilePhone,
+  normalizeCnpj,
+  normalizeCpf,
+  normalizeMobilePhone,
+} from '../users/person.utils';
 import { PartnerAuthService } from './partner-auth.service';
 import { PartnerOnboardingCnpjChallenge } from './partner-onboarding-cnpj-challenge.entity';
 import { findNetworkIdForCnpj } from './partner-onboarding-cnpj';
@@ -44,11 +54,13 @@ import {
   maskMobilePhoneForDisplay,
   maskPersonNameForDisplay,
 } from './partner-onboarding-contact-mask';
+import { buildPartnerInviteUrl, partnerPortalBaseUrl } from './partner-portal-invite-url';
+import { isHealthPartnerInviteKind } from '../health-partner/health-invite-kind';
+import { HealthPartnerService } from '../health-partner/health-partner.service';
 
 const TOKEN_BYTES = 24;
 const DEFAULT_TTL_DAYS = 14;
 const RECOVERY_INVITE_TTL_DAYS = 2;
-const PARTNER_PORTAL_PRODUCTION_URL = 'https://parceiro.sejamovly.com';
 const CNPJ_CODE_TTL_MS = 10 * 60 * 1000;
 const CNPJ_CODE_COOLDOWN_MS = 60 * 1000;
 const CNPJ_CODE_MAX_ATTEMPTS = 5;
@@ -144,21 +156,12 @@ export class PartnerOnboardingService {
     private readonly sms: SmsService,
     private readonly config: ConfigService,
     private readonly onboardingNotifications: OnboardingNotificationsService,
+    @Inject(forwardRef(() => HealthPartnerService))
+    private readonly healthPartner: HealthPartnerService,
   ) {}
 
-  private partnerPortalBaseUrl(): string {
-    const fromEnv = this.config.get<string>('PARTNER_PORTAL_PUBLIC_URL')?.trim().replace(/\/$/, '');
-    if (fromEnv) return fromEnv;
-    return PARTNER_PORTAL_PRODUCTION_URL;
-  }
-
-  private invitePath(kind: PartnerInviteKind): string {
-    return kind === PARTNER_INVITE_KIND_TEAM ? 'login/equipe' : 'login/onboarding';
-  }
-
-  private buildInviteUrl(token: string, kind: PartnerInviteKind): string {
-    const path = this.invitePath(kind);
-    return `${this.partnerPortalBaseUrl()}/${path}/${encodeURIComponent(token)}`;
+  private buildInviteUrl(token: string, kind: PartnerInviteKind, network?: AdminNetwork | null): string {
+    return buildPartnerInviteUrl(this.config, token, kind, network);
   }
 
   private networkInviteStorageKeys(kind: PartnerInviteKind): {
@@ -208,7 +211,7 @@ export class PartnerOnboardingService {
     }
     const expired = new Date() > row.expiresAt;
     return {
-      inviteUrl: this.buildInviteUrl(trimmedToken, kind),
+      inviteUrl: this.buildInviteUrl(trimmedToken, kind, network),
       expiresAt: row.expiresAt.toISOString(),
       inviteKind: kind,
       used: Boolean(row.usedAt),
@@ -284,7 +287,7 @@ export class PartnerOnboardingService {
     );
 
     this.persistAdminInviteOnNetwork(trimmed, kind, token, expiresAt);
-    const inviteUrl = this.buildInviteUrl(token, kind);
+    const inviteUrl = this.buildInviteUrl(token, kind, network);
 
     return {
       token,
@@ -344,7 +347,7 @@ export class PartnerOnboardingService {
       }),
     );
 
-    const inviteUrl = this.buildInviteUrl(token, inviteKind);
+    const inviteUrl = this.buildInviteUrl(token, inviteKind, network);
 
     return {
       token,
@@ -360,11 +363,14 @@ export class PartnerOnboardingService {
     networkId: string;
     networkName: string;
     expiresAt: string;
-    inviteKind: PartnerInviteKind;
+    inviteKind: PartnerInviteKind | string;
     suggestedPartnerContactName: string | null;
     suggestedPartnerContactEmail: string | null;
   }> {
     const row = await this.findValidInvite(token);
+    if (isHealthPartnerInviteKind(row.kind)) {
+      return this.healthPartner.getInvitePreview(row);
+    }
     const store = loadStore();
     const network = store.networks.find((n) => n.id === row.networkId);
     if (!network) {
@@ -481,11 +487,18 @@ export class PartnerOnboardingService {
     },
   ) {
     const row = await this.findValidInvite(token);
+    if (isHealthPartnerInviteKind(row.kind)) {
+      return this.healthPartner.completeHealthInvite(row, body);
+    }
 
     const store = loadStore();
     const network = store.networks.find((n) => n.id === row.networkId);
     if (!network) {
       throw new NotFoundException('Rede não encontrada.');
+    }
+
+    if (networkMovlyVertical(network) === 'health' && row.kind !== PARTNER_INVITE_KIND_TEAM) {
+      return this.healthPartner.completeHealthInvite(row, body);
     }
 
     const unitIds = store.units.filter((u) => u.networkId === row.networkId).map((u) => u.id);
@@ -494,12 +507,53 @@ export class PartnerOnboardingService {
     }
 
     const email = body.email.trim().toLowerCase();
+    const inviteKind =
+      row.kind === PARTNER_INVITE_KIND_TEAM ? PARTNER_INVITE_KIND_TEAM : PARTNER_INVITE_KIND_ONBOARDING;
+
+    const tryReuseOnboardingUser = async (userId: string) => {
+      const reuse = await this.evaluateExistingUserReuseForInvite(
+        userId,
+        email,
+        network,
+        unitIds,
+        store,
+        inviteKind,
+      );
+      if (!reuse.allowed) return false;
+      await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(
+        body.cpf,
+        body.mobilePhone,
+        userId,
+        email,
+      );
+      await this.users.updateForPartnerInvite(userId, {
+        name: body.name,
+        email,
+        cpf: body.cpf,
+        mobilePhone: body.mobilePhone,
+        password: body.password,
+        roles: [UserRole.PARTNER],
+        strictPartnerProfile: true,
+      });
+      return true;
+    };
+
+    if (inviteKind === PARTNER_INVITE_KIND_ONBOARDING) {
+      const cpfNorm = normalizeCpf(body.cpf);
+      if (cpfNorm && isValidCpf(cpfNorm)) {
+        const byCpf = await this.users.findByCpf(cpfNorm);
+        if (byCpf) {
+          const reused = await tryReuseOnboardingUser(byCpf.id);
+          if (reused) {
+            return this.finishInviteForUser(row, byCpf.id, unitIds);
+          }
+        }
+      }
+    }
+
     const existing = await this.users.findByEmail(email);
 
     if (existing) {
-      const inviteKind =
-        row.kind === PARTNER_INVITE_KIND_TEAM ? PARTNER_INVITE_KIND_TEAM : PARTNER_INVITE_KIND_ONBOARDING;
-
       const reuse = await this.evaluateExistingUserReuseForInvite(
         existing.id,
         email,
@@ -513,12 +567,11 @@ export class PartnerOnboardingService {
         throw new ConflictException('E-mail já cadastrado.');
       }
 
-      if (!body.confirmUpdateExisting) {
+      if (!body.confirmUpdateExisting && inviteKind !== PARTNER_INVITE_KIND_ONBOARDING) {
         throw new ConflictException({
           message: 'E-mail já cadastrado.',
           code: PARTNER_ONBOARDING_EMAIL_EXISTS_CODE,
-          requireExistingPassword:
-            inviteKind === PARTNER_INVITE_KIND_ONBOARDING ? false : reuse.requireExistingPassword,
+          requireExistingPassword: reuse.requireExistingPassword,
         });
       }
 
@@ -533,6 +586,7 @@ export class PartnerOnboardingService {
           body.cpf,
           body.mobilePhone,
           existing.id,
+          email,
         );
       } else if (personConflict.phoneUserId || personConflict.cpfUserId) {
         throw new ConflictException(
@@ -542,6 +596,7 @@ export class PartnerOnboardingService {
 
       await this.users.updateForPartnerInvite(existing.id, {
         name: body.name,
+        email: inviteKind === PARTNER_INVITE_KIND_ONBOARDING ? email : undefined,
         cpf: body.cpf,
         mobilePhone: body.mobilePhone,
         password: body.password,
@@ -552,12 +607,22 @@ export class PartnerOnboardingService {
       return this.finishInviteForUser(row, existing.id, unitIds);
     }
 
-    const inviteKind =
-      row.kind === PARTNER_INVITE_KIND_TEAM ? PARTNER_INVITE_KIND_TEAM : PARTNER_INVITE_KIND_ONBOARDING;
-
     const personConflict = await this.users.findPersonFieldHolderIds(body.cpf, body.mobilePhone);
 
-    if (!body.confirmUpdateExisting) {
+    if (inviteKind === PARTNER_INVITE_KIND_ONBOARDING) {
+      if (personConflict.cpfUserId) {
+        const reused = await tryReuseOnboardingUser(personConflict.cpfUserId);
+        if (reused) {
+          return this.finishInviteForUser(row, personConflict.cpfUserId, unitIds);
+        }
+      }
+      await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(
+        body.cpf,
+        body.mobilePhone,
+        undefined,
+        email,
+      );
+    } else if (!body.confirmUpdateExisting) {
       if (personConflict.phoneUserId) {
         throw new ConflictException({
           message: 'Celular já cadastrado.',
@@ -572,10 +637,12 @@ export class PartnerOnboardingService {
           requireExistingPassword: false,
         });
       }
-    } else if (inviteKind === PARTNER_INVITE_KIND_ONBOARDING) {
+    } else {
       await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(
         body.cpf,
         body.mobilePhone,
+        undefined,
+        email,
       );
     }
 
@@ -950,7 +1017,7 @@ export class PartnerOnboardingService {
             await this.mail.sendPartnerOnboardingAlreadyConfigured({
               to,
               networkName: network.name,
-              loginUrl: `${this.partnerPortalBaseUrl()}/login`,
+              loginUrl: `${partnerPortalBaseUrl(this.config, network)}/login`,
             });
           }
         }

@@ -157,6 +157,26 @@ export type GymUnit = {
   dailyFeePercentOverride?: number | null;
 };
 
+export type AcafMemberApiContact = {
+  name: string;
+  role: string;
+  /** Só dígitos (10–11, sem DDI). */
+  phone: string;
+  /** Texto original/mascarado para exibição. */
+  phoneDisplay: string;
+  visibleOnSite?: boolean;
+};
+
+export type NetworkPartnerContactEntry = {
+  id: string;
+  name: string;
+  role: string;
+  phone: string;
+  phoneDisplay?: string;
+  visibleOnSite?: boolean;
+  source?: 'api' | 'manual';
+};
+
 /** Cadastro de academia associada (planilha NOVA ASSINATURA e futuras importações). */
 export type AcafAssociateMeta = {
   /** FK opcional da entidade `associations` (agrupador comercial / portal). */
@@ -182,6 +202,8 @@ export type AcafAssociateMeta = {
   spreadsheetStatus?: 'active' | 'remocao';
   /** Demais colunas da planilha “NOVA ASSINATURA” para cobrança e cadastro. */
   contactPhone?: string;
+  /** Contatos retornados pela API de consulta da associação (snapshot da última sync). */
+  memberApiContacts?: AcafMemberApiContact[];
   complement?: string;
   /** Bloqueia sync automático/manual via API de consulta da associação. */
   externalSyncLocked?: boolean;
@@ -289,9 +311,13 @@ export function emptyNetworkSocialContacts(): NetworkSocialContacts {
   };
 }
 
+export type MovlyVertical = 'fitness' | 'health';
+
 export type AdminNetwork = {
   id: string;
   name: string;
+  /** Academia (movly.by acaf) ou saúde (movly.saúde). Ausente = fitness. */
+  movlyVertical?: MovlyVertical;
   logoUrl?: string | null;
   social?: NetworkSocialContacts;
   /**
@@ -320,6 +346,8 @@ export type AdminNetwork = {
    * somente quando cadastrado no admin — não há fallback para telefone da planilha ACAF.
    */
   partnerContactPhone?: string | null;
+  /** Contatos adicionais (API da associação e cadastro manual). */
+  partnerContacts?: NetworkPartnerContactEntry[];
   /**
    * Convite de onboarding (admin): token em claro para remontar o link estável na UI.
    * Não expor fora da API admin autenticada.

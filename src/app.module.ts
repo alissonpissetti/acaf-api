@@ -4,7 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AddressesModule } from './addresses/addresses.module';
 import { AuthModule } from './auth/auth.module';
 import { AuthOtp } from './auth/auth-otp.entity';
-import { parseDatabaseUrl } from './database/parse-database-url';
+import { buildTypeOrmOptions } from './database/typeorm-entities';
 import { PartnerAuthModule } from './partner-auth/partner-auth.module';
 import { PartnerOnboardingCnpjChallenge } from './partner-auth/partner-onboarding-cnpj-challenge.entity';
 import { PartnerOnboardingEmailSend } from './partner-auth/partner-onboarding-email-send.entity';
@@ -12,6 +12,8 @@ import { PartnerOnboardingInvite } from './partner-auth/partner-onboarding-invit
 import { CorporateManagerOnboardingCnpjChallenge } from './corporate-auth/corporate-manager-onboarding-cnpj-challenge.entity';
 import { CorporateManagerOnboardingInvite } from './corporate-auth/corporate-manager-onboarding-invite.entity';
 import { PartnerModule } from './partner/partner.module';
+import { HealthPartnerModule } from './health-partner/health-partner.module';
+import { HealthCalendarModule } from './health-calendar/health-calendar.module';
 import { PlatformUser } from './platform-users/platform-user.entity';
 import { PlatformUsersModule } from './platform-users/platform-users.module';
 import { UnitPartnerAccess } from './platform-users/unit-partner-access.entity';
@@ -111,112 +113,7 @@ import { SocialChannel } from './social-posts/social-channel.entity';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => {
-        const databaseUrl = config.getOrThrow<string>('DATABASE_URL');
-        const db = parseDatabaseUrl(databaseUrl);
-        return {
-          type: db.type,
-          host: db.host,
-          port: db.port,
-          username: db.username,
-          password: db.password,
-          database: db.database,
-          entities: [
-            User,
-            AuthOtp,
-            PlatformUser,
-            UnitPartnerAccess,
-            Modality,
-            Company,
-            CompanyAccess,
-            CompanyEmployee,
-            CompanyInvite,
-            CompanyInvoice,
-            CompanyPaymentMethod,
-            CompanyBenefitSchedule,
-            UnitSchedule,
-            PartnerStore,
-            NavModule,
-            ModuleItem,
-            Permission,
-            UserGroup,
-            GroupPermission,
-            Department,
-            JobPosition,
-            CostCenter,
-            AccountPlan,
-            AccountPayable,
-            AccountReceivable,
-            Transaction,
-            TransactionGatewayAttempt,
-            Supplier,
-            SupplierPixKey,
-            CommercialLead,
-            CommercialLeadInteraction,
-            CommercialLeadOwner,
-            CommercialLeadContact,
-            CommercialFunnel,
-            CommercialFunnelStage,
-            CommercialLossReason,
-            CommercialLeadAuditLog,
-            MarketingCampaign,
-            MarketingCreative,
-            MarketingLandingPage,
-            MarketingFormSubmission,
-            MarketingPageEvent,
-            Notification,
-            SupportTicket,
-            SupportTicketMessage,
-            SupportQueue,
-            PartnerOnboardingInvite,
-            PartnerOnboardingEmailSend,
-            PartnerOnboardingCnpjChallenge,
-            CorporateManagerOnboardingInvite,
-            CorporateManagerOnboardingCnpjChallenge,
-            EvolutionInstance,
-            EvolutionMessage,
-            EvolutionContactProfile,
-            EvolutionInboxRead,
-            EvolutionInboxDeviceRead,
-            EvolutionInboxThreadArchive,
-            EvolutionInboxSyncState,
-            EvolutionLeadIgnoreContact,
-            SystemSetting,
-            ChangelogEntry,
-            Association,
-            AssociationPortalAccessLog,
-            PartnerLegalDocument,
-            PartnerTermsAcceptance,
-            CorporateTermsAcceptance,
-            ProjectTask,
-            ProjectTaskAttachment,
-            ProjectTaskComment,
-            ProjectTaskEvent,
-            ProjectTaskWatcher,
-            SocialPost,
-            SocialPostArte,
-            SocialPostBuffer,
-            SocialChannel,
-          ],
-          synchronize: config.get('DB_SYNC', 'true') === 'true',
-          retryAttempts: 5,
-          retryDelay: 2000,
-          ssl:
-            config.get('DATABASE_SSL', 'true') === 'true'
-              ? { rejectUnauthorized: false }
-              : undefined,
-          extra: {
-            connectionLimit: 10,
-            maxIdle: 5,
-            idleTimeout: 60_000,
-            waitForConnections: true,
-            connectTimeout: 30_000,
-            enableKeepAlive: true,
-            keepAliveInitialDelay: 10_000,
-            resetOnRelease: true,
-          },
-        };
-      },
+      useFactory: (config: ConfigService) => buildTypeOrmOptions(config),
     }),
     AuthModule,
     AddressesModule,
@@ -224,6 +121,8 @@ import { SocialChannel } from './social-posts/social-channel.entity';
     PlatformUsersModule,
     PartnerAuthModule,
     PartnerModule,
+    HealthPartnerModule,
+    HealthCalendarModule,
     ModalitiesModule,
     CorporateModule,
     AccessControlModule,

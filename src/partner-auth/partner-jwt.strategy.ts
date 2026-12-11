@@ -2,7 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { ExtractJwt, Strategy } from 'passport-jwt';
-import { PartnerAccessService } from '../platform-users/partner-access.service';
+import { HealthPartnerAccessService } from '../health-partner/health-partner-access.service';
 import { UsersService } from '../users/users.service';
 
 type PartnerJwtPayload = {
@@ -16,7 +16,7 @@ export class PartnerJwtStrategy extends PassportStrategy(Strategy, 'partner-jwt'
   constructor(
     config: ConfigService,
     private readonly users: UsersService,
-    private readonly partnerAccess: PartnerAccessService,
+    private readonly healthAccess: HealthPartnerAccessService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
@@ -35,13 +35,14 @@ export class PartnerJwtStrategy extends PassportStrategy(Strategy, 'partner-jwt'
       throw new UnauthorizedException('Sessão inválida.');
     }
 
-    const unitIds = await this.partnerAccess.listUnitIdsForUser(user.id);
+    const access = await this.healthAccess.resolveAccess(user.id);
 
     return {
       platformUserId: user.id,
       userId: user.id,
       email: user.email,
-      unitIds,
+      unitIds: access.unitIds,
+      health: access.health,
     };
   }
 }

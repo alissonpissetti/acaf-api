@@ -367,17 +367,34 @@ export class UsersService implements OnModuleInit {
     }
   }
 
+  /** E-mail sintético para liberar login duplicado sem apagar a conta (mesma pessoa, outro produto). */
+  private releasedPartnerLoginEmail(userId: string): string {
+    return `released+${userId.replace(/-/g, '')}@login.movly.internal`;
+  }
+
   /**
-   * Onboarding parceiro com confirmação: libera CPF/celular em outra conta para
+   * Onboarding parceiro com confirmação: libera CPF/celular/e-mail em outra conta para
    * gravar no usuário-alvo (ex.: cliente MEMBER com mesmo CPF antes do vínculo PARTNER).
    */
   async releaseConflictingPersonFieldsForPartnerOnboarding(
     cpf: string,
     mobilePhone: string,
     targetUserId?: string,
+    email?: string,
   ): Promise<void> {
     const cpfNorm = normalizeCpf(cpf);
     const phoneNorm = normalizeMobilePhone(mobilePhone);
+
+    if (email) {
+      const emailNorm = email.trim().toLowerCase();
+      if (emailNorm) {
+        const emailHolder = await this.findByEmail(emailNorm);
+        if (emailHolder && emailHolder.id !== targetUserId) {
+          emailHolder.email = this.releasedPartnerLoginEmail(emailHolder.id);
+          await this.users.save(emailHolder);
+        }
+      }
+    }
 
     if (phoneNorm && isValidMobilePhone(phoneNorm)) {
       const phoneHolder = await this.findByMobilePhone(phoneNorm);
@@ -679,6 +696,7 @@ export class UsersService implements OnModuleInit {
     userId: string,
     input: {
       name: string;
+      email?: string;
       cpf: string;
       mobilePhone: string;
       password: string;
@@ -705,6 +723,25 @@ export class UsersService implements OnModuleInit {
       { cpf: input.cpf, mobilePhone: input.mobilePhone },
       Boolean(input.strictPartnerProfile),
     );
+
+    if (input.email !== undefined) {
+      const nextEmail = input.email.toLowerCase().trim();
+      if (input.strictPartnerProfile) {
+        this.assertPartnerSignupEmail(nextEmail);
+      }
+      if (nextEmail !== user.email) {
+        const emailHolder = await this.users.findOne({ where: { email: nextEmail } });
+        if (emailHolder && emailHolder.id !== userId) {
+          if (input.strictPartnerProfile) {
+            emailHolder.email = this.releasedPartnerLoginEmail(emailHolder.id);
+            await this.users.save(emailHolder);
+          } else {
+            throw new ConflictException('E-mail já cadastrado em outra conta.');
+          }
+        }
+        user.email = nextEmail;
+      }
+    }
 
     user.name = input.name.trim();
     user.cpf = person.cpf ?? cpf;

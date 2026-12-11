@@ -14,7 +14,8 @@ export class PartnerOnboardingInvite {
   networkId: string;
 
   /** `onboarding` = primeiro acesso da rede; `team` = usuário adicional com unidades já vinculadas. */
-  @Column({ name: 'kind', type: 'varchar', length: 16, default: 'onboarding' })
+  /** Inclui convites saúde (`health_clinic_professional`, etc.). */
+  @Column({ name: 'kind', type: 'varchar', length: 32, default: 'onboarding' })
   kind: string;
 
   @Column({ name: 'created_by_user_id', type: 'uuid', nullable: true })
@@ -28,6 +29,13 @@ export class PartnerOnboardingInvite {
 
   @Column({ name: 'used_by_user_id', type: 'uuid', nullable: true })
   usedByUserId: string | null;
+
+  /** Profissional movly.saúde (convite por clínica ou vínculo). */
+  @Column({ name: 'professional_id', type: 'uuid', nullable: true })
+  professionalId: string | null;
+
+  @Column({ name: 'link_id', type: 'uuid', nullable: true })
+  linkId: string | null;
 
   /** MariaDB não suporta `timestamptz`; use `datetime` como nas demais entities. */
   @CreateDateColumn({ name: 'created_at', type: 'datetime' })

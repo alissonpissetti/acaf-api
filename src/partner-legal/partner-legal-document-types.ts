@@ -1,4 +1,15 @@
-import { CORPORATE_LEGAL_SLUG_ONBOARDING, PARTNER_LEGAL_SLUG_ONBOARDING } from './partner-legal.constants';
+import {
+  CORPORATE_LEGAL_SLUG_ONBOARDING,
+  HEALTH_PARTNER_LEGAL_SLUG_CLINIC,
+  HEALTH_PARTNER_LEGAL_SLUG_PROFESSIONAL,
+  PARTNER_LEGAL_SLUG_ONBOARDING,
+} from './partner-legal.constants';
+import {
+  DEFAULT_HEALTH_CLINIC_CONTRACT_HTML,
+  DEFAULT_HEALTH_CLINIC_CONTRACT_TITLE,
+  DEFAULT_HEALTH_PROFESSIONAL_CONTRACT_HTML,
+  DEFAULT_HEALTH_PROFESSIONAL_CONTRACT_TITLE,
+} from './health-partner-legal-template.variables';
 import {
   DEFAULT_CORPORATE_ONBOARDING_CONTRACT_HTML,
   DEFAULT_CORPORATE_ONBOARDING_CONTRACT_TITLE,
@@ -48,6 +59,26 @@ export const LEGAL_DOCUMENT_TYPES: LegalDocumentTypeDefinition[] = [
     usedInOnboarding: true,
     defaultTitle: DEFAULT_CORPORATE_ONBOARDING_CONTRACT_TITLE,
     defaultContentHtml: DEFAULT_CORPORATE_ONBOARDING_CONTRACT_HTML,
+  },
+  {
+    slug: HEALTH_PARTNER_LEGAL_SLUG_PROFESSIONAL,
+    label: 'Saúde — profissional',
+    description:
+      'Minuta de parceria aceita no onboarding do portal Movly Saúde por profissionais (solo ou vinculados à clínica).',
+    builtIn: true,
+    usedInOnboarding: true,
+    defaultTitle: DEFAULT_HEALTH_PROFESSIONAL_CONTRACT_TITLE,
+    defaultContentHtml: DEFAULT_HEALTH_PROFESSIONAL_CONTRACT_HTML,
+  },
+  {
+    slug: HEALTH_PARTNER_LEGAL_SLUG_CLINIC,
+    label: 'Saúde — clínica (gestor)',
+    description:
+      'Minuta de parceria com a clínica/rede jurídica no onboarding Movly Saúde (gestor). Edite e publique versões aqui.',
+    builtIn: true,
+    usedInOnboarding: true,
+    defaultTitle: DEFAULT_HEALTH_CLINIC_CONTRACT_TITLE,
+    defaultContentHtml: DEFAULT_HEALTH_CLINIC_CONTRACT_HTML,
   },
 ];
 

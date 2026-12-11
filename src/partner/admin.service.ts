@@ -33,7 +33,11 @@ import {
   SystemSettingsService,
 } from '../system-settings/system-settings.service';
 import { EvolutionInstance } from '../evolution/evolution-instance.entity';
+import { HealthProfessional } from '../health-partner/health-professional.entity';
+import { assertHealthUnitPatch, networkMovlyVertical, verticalForUnit } from './movly-vertical';
 import { getDomain, loadStore, saveDomain, updateStore, updateStoreIf } from './store';
+import { normalizeNetworkPartnerContacts } from './network-partner-contacts.util';
+import type { NetworkPartnerContactEntry } from './types';
 import type {
   AcafAssociateMeta,
   AdminNetwork,
@@ -181,6 +185,8 @@ export class AdminService {
     private readonly companyInvoices: Repository<CompanyInvoice>,
     @InjectRepository(CorporateTermsAcceptance)
     private readonly corporateTermsAcceptances: Repository<CorporateTermsAcceptance>,
+    @InjectRepository(HealthProfessional)
+    private readonly healthProfessionals: Repository<HealthProfessional>,
     private readonly systemSettings: SystemSettingsService,
     private readonly partnerOnboarding: PartnerOnboardingService,
     private readonly corporateManagerOnboarding: CorporateManagerOnboardingService,
@@ -417,6 +423,37 @@ export class AdminService {
     return this.users.listByAssociationId(associationId);
   }
 
+  /** KPIs da lista Parceiros, separados por vertical Movly. */
+  async getPartnersVerticalKpis() {
+    const store = loadStore();
+    const catalogUnits = store.units.filter((u) => store.networks.some((n) => n.id === u.networkId));
+    const partnerAccessibleNetworkIds = await this.partnerAccess.networkIdsWithPartnerAccessFromUnits(
+      catalogUnits.map((u) => ({ id: u.id, networkId: u.networkId })),
+    );
+
+    const summarizeVertical = (vertical: 'fitness' | 'health') => {
+      const networks = store.networks.filter((n) => networkMovlyVertical(n) === vertical);
+      const networkIds = new Set(networks.map((n) => n.id));
+      const units = store.units.filter((u) => networkIds.has(u.networkId));
+      const withPortalAccess = networks.filter((n) => partnerAccessibleNetworkIds.has(n.id)).length;
+      return {
+        networkCount: networks.length,
+        unitCount: units.length,
+        portalWithAccess: withPortalAccess,
+      };
+    };
+
+    const healthProfessionalCount = await this.healthProfessionals.count();
+
+    return {
+      wellness: summarizeVertical('fitness'),
+      health: {
+        ...summarizeVertical('health'),
+        professionalCount: healthProfessionalCount,
+      },
+    };
+  }
+
   async getOverview() {
     const now = new Date();
     updateStoreIf((draft) => syncAssociateRepasseState(draft, now));
@@ -429,7 +466,8 @@ export class AdminService {
       withAccessCount: store.networks.filter((n) => partnerAccessibleNetworkIds.has(n.id)).length,
       totalNetworks: store.networks.length,
     };
-    const domain = getDomain() as ConnectDomain;
+    const snapshot = await this.systemSettings.getAdminSnapshot();
+    const domain = { ...(getDomain() as ConnectDomain), ...snapshot };
     const ar = getAssociateRepasseOverview(store, now);
     const instantaneousTier = resolveAcafRepasseTier(ar.payingLivesCount);
     const baseDiagnostics = diagnoseAssociatePayingLives(store);
@@ -602,6 +640,7 @@ export class AdminService {
     name: string,
     social?: Partial<NetworkSocialContacts>,
     commercialOwnerUserId?: string,
+    movlyVertical?: 'fitness' | 'health',
   ) {
     const trimmed = name.trim();
     if (!trimmed) {
@@ -620,6 +659,7 @@ export class AdminService {
         social: normalizeSocial(social),
         commercialOwnerUserId: commercialOwnerUserId ?? null,
         createdFromAdmin: true,
+        movlyVertical: movlyVertical === 'health' ? 'health' : 'fitness',
       };
       s.networks.push(created);
     });
@@ -634,6 +674,7 @@ export class AdminService {
     id: string,
     patch: {
       name?: string;
+      movlyVertical?: 'fitness' | 'health';
       logoUrl?: string | null;
       social?: Partial<NetworkSocialContacts>;
       connectFeePercentOverride?: number | null;
@@ -641,6 +682,7 @@ export class AdminService {
       partnerContactEmail?: string | null;
       partnerContactName?: string | null;
       partnerContactPhone?: string | null;
+      partnerContacts?: unknown;
     },
   ) {
     const current = loadStore();
@@ -699,6 +741,13 @@ export class AdminService {
       }
     }
 
+    let normalizedPartnerContacts: NetworkPartnerContactEntry[] | undefined;
+    if (patch.partnerContacts !== undefined) {
+      normalizedPartnerContacts = (normalizeNetworkPartnerContacts(patch.partnerContacts) ?? []).map(
+        (row) => ({ ...row, source: 'manual' as const }),
+      );
+    }
+
     let updated: AdminNetwork | null = null;
     updateStore((s) => {
       const network = s.networks.find((n) => n.id === id)!;
@@ -714,17 +763,31 @@ export class AdminService {
       if (patch.social !== undefined) {
         network.social = normalizeSocial(patch.social);
       }
-      if (patch.connectFeePercentOverride !== undefined) {
-        network.connectFeePercentOverride =
-          patch.connectFeePercentOverride === null
-            ? undefined
-            : clampPlatformFeePercent(patch.connectFeePercentOverride);
+      if (patch.movlyVertical !== undefined) {
+        network.movlyVertical = patch.movlyVertical === 'health' ? 'health' : 'fitness';
       }
-      if (patch.dailyFeePercentOverride !== undefined) {
-        network.dailyFeePercentOverride =
-          patch.dailyFeePercentOverride === null
-            ? undefined
-            : clampPlatformFeePercent(patch.dailyFeePercentOverride);
+      const healthNetwork = networkMovlyVertical(network) === 'health';
+      if (healthNetwork) {
+        network.connectFeePercentOverride = undefined;
+        if (patch.dailyFeePercentOverride !== undefined) {
+          network.dailyFeePercentOverride =
+            patch.dailyFeePercentOverride === null
+              ? undefined
+              : clampPlatformFeePercent(patch.dailyFeePercentOverride);
+        }
+      } else {
+        if (patch.connectFeePercentOverride !== undefined) {
+          network.connectFeePercentOverride =
+            patch.connectFeePercentOverride === null
+              ? undefined
+              : clampPlatformFeePercent(patch.connectFeePercentOverride);
+        }
+        if (patch.dailyFeePercentOverride !== undefined) {
+          network.dailyFeePercentOverride =
+            patch.dailyFeePercentOverride === null
+              ? undefined
+              : clampPlatformFeePercent(patch.dailyFeePercentOverride);
+        }
       }
       if (patch.partnerContactEmail !== undefined) {
         network.partnerContactEmail = normalizedPartnerContactEmail;
@@ -734,6 +797,12 @@ export class AdminService {
       }
       if (patch.partnerContactPhone !== undefined) {
         network.partnerContactPhone = normalizedPartnerContactPhone;
+      }
+      if (patch.partnerContacts !== undefined) {
+        network.partnerContacts = normalizedPartnerContacts;
+      }
+      if (patch.movlyVertical !== undefined) {
+        network.movlyVertical = patch.movlyVertical === 'health' ? 'health' : 'fitness';
       }
       updated = { ...network };
 
@@ -1132,6 +1201,10 @@ export class AdminService {
         dailyFeePercentOverride === null ? undefined : clampPlatformFeePercent(dailyFeePercentOverride);
     }
 
+    if (verticalForUnit(current, before) === 'health') {
+      next.connectFeePercentOverride = undefined;
+    }
+
     if (acafPatch !== undefined) {
       const priorAssociate: AcafAssociateMeta | undefined = before.acafAssociate;
       const {
@@ -1239,6 +1312,10 @@ export class AdminService {
             contactEmail,
             contactPhone,
             complement,
+            memberApiContacts: priorMeta?.memberApiContacts,
+            externalMemberApi: priorMeta?.externalMemberApi,
+            externalSyncLocked: priorMeta?.externalSyncLocked,
+            partnerTouchedAt: priorMeta?.partnerTouchedAt,
             importSource:
               priorMeta && isAdminManualAssociateMeta(priorMeta)
                 ? priorMeta.importSource
@@ -1265,6 +1342,7 @@ export class AdminService {
       next.openHours = formatOpenHoursSummary(next.weeklySchedule);
     }
     next = await this.unitCoordinates.applyIfNeeded(before, next);
+    assertHealthUnitPatch(current, next);
 
     updateStore((s) => {
       const i = s.units.findIndex((u) => u.id === unitId);
@@ -1446,6 +1524,7 @@ export class AdminService {
     const snapshot = await this.systemSettings.getAdminSnapshot();
     domain.connectFeePercent = snapshot.connectFeePercent;
     domain.dailyFeePercent = snapshot.dailyFeePercent;
+    domain.healthFeePercent = snapshot.healthFeePercent;
     domain.evolutionApiBaseUrl = snapshot.evolutionApiBaseUrl;
     domain.evolutionApiKeySet = snapshot.evolutionApiKeySet;
     domain.evolutionApiKey = snapshot.evolutionApiKeySet ? '••••••••' : '';
@@ -1455,13 +1534,15 @@ export class AdminService {
     const checkInGeo = (domain.checkInGeo as { maxRadiusKm?: number } | undefined) ?? {};
     domain.checkInGeo = { ...checkInGeo, maxRadiusKm: snapshot.checkInMaxRadiusKm };
     domain.gymSwitchMinCheckinsAtUnit = snapshot.gymSwitchMinCheckinsAtUnit;
-    domain.modalityCatalog = await this.modalities.listActiveNames();
+    domain.modalityCatalog = await this.modalities.listActiveNames('wellness');
+    domain.healthSpecialtyCatalog = await this.modalities.listActiveNames('health');
     return domain;
   }
 
   async updateConnectDomain(body: {
     connectFeePercent?: number;
     dailyFeePercent?: number;
+    healthFeePercent?: number;
     checkInMaxRadiusKm?: number;
     gymSwitchMinCheckinsAtUnit?: number;
     corporateBenefitPerMonth?: number;
@@ -1491,6 +1572,10 @@ export class AdminService {
     if (body.dailyFeePercent != null) {
       await this.systemSettings.set('dailyFeePercent', String(body.dailyFeePercent));
       domain.dailyFeePercent = body.dailyFeePercent;
+    }
+    if (body.healthFeePercent != null) {
+      await this.systemSettings.set(SYSTEM_SETTING_KEYS.healthFeePercent, String(body.healthFeePercent));
+      domain.healthFeePercent = body.healthFeePercent;
     }
     if (body.checkInMaxRadiusKm != null) {
       const km = normalizeCheckInMaxRadiusKmInput(body.checkInMaxRadiusKm);
@@ -1573,12 +1658,12 @@ export class AdminService {
     return this.getConnectDomain();
   }
 
-  listModalities() {
-    return this.modalities.findAll();
+  listModalities(catalog: 'wellness' | 'health' = 'wellness') {
+    return this.modalities.findAll(catalog);
   }
 
-  createModality(name: string) {
-    return this.modalities.create(name);
+  createModality(name: string, catalog?: 'wellness' | 'health') {
+    return this.modalities.create(name, catalog ?? 'wellness');
   }
 
   updateModality(
@@ -1592,8 +1677,8 @@ export class AdminService {
     return this.modalities.remove(id);
   }
 
-  reorderModalities(ids: string[]) {
-    return this.modalities.reorder(ids);
+  reorderModalities(ids: string[], catalog?: 'wellness' | 'health') {
+    return this.modalities.reorder(ids, catalog ?? 'wellness');
   }
 
   async listCompanies(status?: CompanyStatus) {

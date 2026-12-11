@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { JobRunnerService } from '../jobs/job-runner.service';
 import { syncAssociateRepasseState } from './associateRepasseHysteresis';
 import { PartnerStorePersistenceService } from './partner-store-persistence.service';
 import { updateStoreIf } from './store';
@@ -14,14 +15,21 @@ const TICK_MS = 60 * 60 * 1000;
 export class AssociateRepasseDailyScheduler implements OnModuleInit {
   private readonly logger = new Logger(AssociateRepasseDailyScheduler.name);
 
-  constructor(private readonly partnerStore: PartnerStorePersistenceService) {}
+  constructor(
+    private readonly partnerStore: PartnerStorePersistenceService,
+    private readonly jobRunner: JobRunnerService,
+  ) {}
 
   onModuleInit() {
-    void this.tick();
-    setInterval(() => void this.tick(), TICK_MS);
+    this.jobRunner.registerInterval({
+      jobId: 'associate-repasse-daily',
+      intervalMs: TICK_MS,
+      handler: () => this.tick(),
+    });
+    this.logger.log('Snapshot diário associados registrado no job runner.');
   }
 
-  private async tick() {
+  async tick() {
     try {
       await this.partnerStore.whenReady();
       updateStoreIf((draft) => syncAssociateRepasseState(draft, new Date()));

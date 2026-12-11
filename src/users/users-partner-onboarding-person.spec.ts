@@ -65,6 +65,28 @@ describe('UsersService.releaseConflictingPersonFieldsForPartnerOnboarding', () =
     expect(result).toEqual({ cpfUserId: 'cpf-user', phoneUserId: 'phone-user' });
   });
 
+  it('libera e-mail em outra conta para o usuário-alvo reutilizar o login', async () => {
+    const emailHolder = { id: 'other-user', email: 'galoveio@gmail.com' };
+    const users = {
+      save: jest.fn(async (row: { id: string; email?: string }) => row),
+    };
+    const service = Object.create(UsersService.prototype) as UsersService;
+    (service as unknown as { users: typeof users }).users = users;
+    service.findByEmail = jest.fn().mockResolvedValue(emailHolder);
+    service.findByMobilePhone = jest.fn().mockResolvedValue(null);
+    service.findByCpf = jest.fn().mockResolvedValue(null);
+
+    await service.releaseConflictingPersonFieldsForPartnerOnboarding(
+      '03549793960',
+      '41999897602',
+      'partner-user',
+      'galoveio@gmail.com',
+    );
+
+    expect(emailHolder.email).toContain('released+otheruser@login.movly.internal');
+    expect(users.save).toHaveBeenCalled();
+  });
+
   it('ignora conflito quando o titular é o próprio usuário', async () => {
     const service = Object.create(UsersService.prototype) as UsersService;
     service.findByCpf = jest.fn().mockResolvedValue({ id: 'same-user' });

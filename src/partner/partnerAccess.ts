@@ -1,7 +1,29 @@
+import {
+  filterUnitIdsByVertical,
+  parseMovlyVerticalParam,
+  type MovlyVertical,
+} from './movly-vertical';
 import type { ApiStore } from './types';
 
-export function filterStoreByUnitIds(store: ApiStore, allowedUnitIds: string[]): ApiStore {
-  const allowed = new Set(allowedUnitIds);
+export function partnerAllowedUnitIds(
+  store: ApiStore,
+  jwtUnitIds: string[],
+  verticalParam?: string | null,
+): string[] {
+  const vertical = parseMovlyVerticalParam(verticalParam);
+  return filterUnitIdsByVertical(store, jwtUnitIds, vertical);
+}
+
+export function filterStoreByUnitIds(
+  store: ApiStore,
+  allowedUnitIds: string[],
+  vertical?: MovlyVertical,
+): ApiStore {
+  const ids =
+    vertical != null
+      ? filterUnitIdsByVertical(store, allowedUnitIds, vertical)
+      : allowedUnitIds;
+  const allowed = new Set(ids);
   const units = store.units.filter((unit) => allowed.has(unit.id));
   const unitIdSet = new Set(units.map((unit) => unit.id));
   const activeUnitId = units.some((unit) => unit.id === store.activeUnitId)

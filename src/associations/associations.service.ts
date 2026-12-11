@@ -45,6 +45,7 @@ export type AssociationDto = {
   memberConsultAutoSyncEnabled: boolean;
   memberConsultAutoSyncLastRunAt: string | null;
   memberConsultAutoSyncLastSummary: MemberConsultAutoSyncLastSummary | null;
+  memberConsultCatalogListDesde: string | null;
 };
 
 @Injectable()
@@ -103,6 +104,7 @@ export class AssociationsService implements OnModuleInit {
         ? row.memberConsultAutoSyncLastRunAt.toISOString()
         : null,
       memberConsultAutoSyncLastSummary: this.parseAutoSyncSummary(row.memberConsultAutoSyncLastSummary),
+      memberConsultCatalogListDesde: row.memberConsultCatalogListDesde?.trim() || null,
     };
   }
 
@@ -208,6 +210,15 @@ export class AssociationsService implements OnModuleInit {
 
     const saved = await this.associations.save(row);
     return this.toDto(saved);
+  }
+
+  async recordMemberConsultCatalogListDesde(id: string, listDesde: string): Promise<void> {
+    const day = listDesde.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    const row = await this.associations.findOne({ where: { id } });
+    if (!row) return;
+    row.memberConsultCatalogListDesde = day;
+    await this.associations.save(row);
   }
 
   async recordAutoSyncRun(id: string, summary: MemberConsultAutoSyncLastSummary): Promise<void> {

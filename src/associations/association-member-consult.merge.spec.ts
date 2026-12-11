@@ -1,7 +1,12 @@
 import type { GymUnit } from '../partner/types';
 import {
+  buildMemberConsultCompareFields,
+  digitsOnlyEqual,
   isUnitProtectedForMemberSync,
+  memberApiContactsFromConsult,
   mergeMemberConsultIntoUnit,
+  pickContactPhone,
+  unitCompletedPartnerOnboarding,
 } from './association-member-consult.merge';
 
 const baseUnit = (): GymUnit => ({
@@ -80,8 +85,87 @@ describe('association-member-consult.merge', () => {
     expect(result.action).toBe('fill_empty');
   });
 
-  it('detecta proteção por foto', () => {
+  it('extrai telefone quando o nome vem no campo telefone (formato ACAF)', () => {
+    const phone = pickContactPhone({
+      encontrado: true,
+      razao_social: 'X',
+      nome_fantasia: 'X',
+      cnpj: '78001120000109',
+      status: true,
+      telefones: [{ telefone: '(41) 99907-8482 (Fernando Amaral)', nome: '', cargo: '' }],
+    });
+    expect(phone).toBe('41999078482');
+  });
+
+  it('não protege só por foto sem acesso ao portal', () => {
     const unit = { ...baseUnit(), heroPhotoDataUrl: 'https://example.com/x.jpg' };
-    expect(isUnitProtectedForMemberSync(unit, false)).toBe(true);
+    expect(isUnitProtectedForMemberSync(unit, false)).toBe(false);
+    expect(isUnitProtectedForMemberSync(unit, true)).toBe(true);
+  });
+
+  it('onboarding concluído quando há usuário parceiro na rede', () => {
+    expect(unitCompletedPartnerOnboarding(true)).toBe(true);
+    expect(unitCompletedPartnerOnboarding(false)).toBe(false);
+  });
+
+  it('CEP iguais quando só a máscara difere', () => {
+    expect(digitsOnlyEqual('82520610', '82520-610')).toBe(true);
+    const unit = { ...baseUnit(), zip: '82520610' };
+    const fields = buildMemberConsultCompareFields(
+      unit,
+      {
+        encontrado: true,
+        razao_social: 'X',
+        nome_fantasia: 'X',
+        cnpj: '12345678000199',
+        status: true,
+        endereco: { cep: '82520-610' },
+      },
+      [],
+      false,
+    );
+    expect(fields.find((f) => f.field === 'zip')?.status).toBe('match');
+  });
+
+  it('extrai lista de contatos da API', () => {
+    const list = memberApiContactsFromConsult({
+      encontrado: true,
+      razao_social: 'X',
+      nome_fantasia: 'X',
+      cnpj: '12345678000199',
+      status: true,
+      telefones: [
+        { telefone: '(41) 99900-1111', nome: 'Ana', cargo: 'Sócia', visivel_site: true },
+        { telefone: '4133334444', nome: 'Recepção', cargo: '' },
+      ],
+    });
+    expect(list).toHaveLength(2);
+    expect(list[0].name).toBe('Ana');
+    expect(list[0].role).toBe('Sócia');
+    expect(list[0].phone).toBe('41999001111');
+    expect(list[0].visibleOnSite).toBe(true);
+  });
+
+  it('telefone comparado só por dígitos na prévia', () => {
+    const unit = {
+      ...baseUnit(),
+      acafAssociate: { ...baseUnit().acafAssociate!, contactPhone: '(41) 3233-3434' },
+    };
+    const fields = buildMemberConsultCompareFields(
+      unit,
+      {
+        encontrado: true,
+        razao_social: 'X',
+        nome_fantasia: 'X',
+        cnpj: '12345678000199',
+        status: true,
+        telefones: [{ telefone: '41 32333434', nome: '', cargo: '' }],
+      },
+      [],
+      false,
+    );
+    const phone = fields.find((f) => f.field === 'acafAssociate.contactPhone');
+    expect(phone?.status).toBe('match');
+    expect(fields.some((f) => f.field === 'api.telefones')).toBe(false);
   });
 });

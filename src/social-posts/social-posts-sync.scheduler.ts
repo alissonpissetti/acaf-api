@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { JobRunnerService } from '../jobs/job-runner.service';
 import { SocialPostsBufferService } from './social-posts-buffer.service';
 
 const TICK_MS = 12 * 60 * 1000;
@@ -11,20 +12,20 @@ export class SocialPostsSyncScheduler implements OnModuleInit {
   constructor(
     private readonly config: ConfigService,
     private readonly buffer: SocialPostsBufferService,
+    private readonly jobRunner: JobRunnerService,
   ) {}
 
   onModuleInit() {
-    const enabled = this.config.get('BUFFER_SYNC_ENABLED', '1') === '1';
-    if (!enabled) {
-      this.logger.log('Sincronização Buffer desabilitada (BUFFER_SYNC_ENABLED=0).');
-      return;
-    }
-    void this.tick();
-    setInterval(() => void this.tick(), TICK_MS);
-    this.logger.log('Sincronização Buffer agendada (tick 12 min).');
+    this.jobRunner.registerInterval({
+      jobId: 'social-buffer-sync',
+      intervalMs: TICK_MS,
+      envEnabled: () => this.config.get('BUFFER_SYNC_ENABLED', '1') === '1',
+      handler: () => this.tick(),
+    });
+    this.logger.log('Sincronização Buffer registrada no job runner (tick 12 min).');
   }
 
-  private async tick() {
+  async tick() {
     try {
       const result = await this.buffer.syncAll();
       if (result.errors.length) {
