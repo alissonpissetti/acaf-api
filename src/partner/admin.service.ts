@@ -33,6 +33,7 @@ import {
   SystemSettingsService,
 } from '../system-settings/system-settings.service';
 import { EvolutionInstance } from '../evolution/evolution-instance.entity';
+import { ClinicProfessionalLink } from '../health-partner/clinic-professional-link.entity';
 import { HealthProfessional } from '../health-partner/health-professional.entity';
 import { assertHealthUnitPatch, networkMovlyVertical, verticalForUnit } from './movly-vertical';
 import { getDomain, loadStore, saveDomain, updateStore, updateStoreIf } from './store';
@@ -187,6 +188,8 @@ export class AdminService {
     private readonly corporateTermsAcceptances: Repository<CorporateTermsAcceptance>,
     @InjectRepository(HealthProfessional)
     private readonly healthProfessionals: Repository<HealthProfessional>,
+    @InjectRepository(ClinicProfessionalLink)
+    private readonly clinicProfessionalLinks: Repository<ClinicProfessionalLink>,
     private readonly systemSettings: SystemSettingsService,
     private readonly partnerOnboarding: PartnerOnboardingService,
     private readonly corporateManagerOnboarding: CorporateManagerOnboardingService,
@@ -443,7 +446,7 @@ export class AdminService {
       };
     };
 
-    const healthProfessionalCount = await this.healthProfessionals.count();
+    const healthProfessionalCount = await this.countActiveHealthProfessionalsForKpi();
 
     return {
       wellness: summarizeVertical('fitness'),
@@ -452,6 +455,31 @@ export class AdminService {
         professionalCount: healthProfessionalCount,
       },
     };
+  }
+
+  /** Perfis na base sem vínculo removido nem consultório solo não entram no KPI. */
+  private async countActiveHealthProfessionalsForKpi(): Promise<number> {
+    const linkedRows = await this.clinicProfessionalLinks
+      .createQueryBuilder('l')
+      .select('DISTINCT l.professional_id', 'professionalId')
+      .where('l.status IN (:...statuses)', { statuses: ['pending', 'active'] })
+      .getRawMany<{ professionalId: string }>();
+
+    const soloRows = await this.healthProfessionals
+      .createQueryBuilder('p')
+      .select('p.id', 'id')
+      .where('p.solo_unit_id IS NOT NULL')
+      .andWhere("p.solo_unit_id <> ''")
+      .getRawMany<{ id: string }>();
+
+    const ids = new Set<string>();
+    for (const row of linkedRows) {
+      if (row.professionalId) ids.add(row.professionalId);
+    }
+    for (const row of soloRows) {
+      if (row.id) ids.add(row.id);
+    }
+    return ids.size;
   }
 
   async getOverview() {
