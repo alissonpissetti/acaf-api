@@ -462,8 +462,7 @@ export class CorporateManagerOnboardingService {
 
     return {
       ...session,
-      message:
-        'Dados salvos. Assine o contrato de benefício corporativo para concluir. Após aprovação da Movly, você acessará o portal com seu e-mail e senha.',
+      message: 'Dados salvos. Assine o contrato na próxima etapa para entrar no portal.',
     };
   }
 
