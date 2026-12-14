@@ -339,44 +339,34 @@ export class CorporateManagerOnboardingService {
       throw new BadRequestException('Informe uma senha com ao menos 6 caracteres.');
     }
 
-    const existing = await this.users.findByEmail(email);
-    if (existing) {
-      if (userHasRole(existing, UserRole.ADMIN)) {
+    const existingByEmail = await this.users.findByEmail(email);
+    if (existingByEmail) {
+      if (userHasRole(existingByEmail, UserRole.ADMIN)) {
         throw new ConflictException('E-mail já cadastrado.');
       }
-      if (!body.confirmUpdateExisting) {
-        throw new ConflictException({
-          message: 'E-mail já cadastrado.',
-          code: CORPORATE_ONBOARDING_EMAIL_EXISTS_CODE,
-        });
-      }
-
-      const personConflict = await this.users.findPersonFieldHolderIds(
-        body.cpf,
-        body.mobilePhone,
-        existing.id,
+      return this.attachExistingUserToCorporateOnboarding(
+        existingByEmail.id,
+        { ...body, email },
+        row,
+        company,
       );
-      if (personConflict.phoneUserId || personConflict.cpfUserId) {
-        await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(
-          body.cpf,
-          body.mobilePhone,
-          existing.id,
-        );
-      }
-
-      await this.users.updateForCorporateInvite(existing.id, {
-        name: body.name,
-        cpf: body.cpf,
-        mobilePhone: body.mobilePhone,
-        password: body.password,
-      });
-
-      return this.finalizeCorporateManagerOnboarding(row, company, existing.id);
     }
 
-    const personConflict = await this.users.findPersonFieldHolderIds(body.cpf, body.mobilePhone);
+    const existingByCpf = await this.users.findByCpf(cpf);
+    if (existingByCpf) {
+      if (userHasRole(existingByCpf, UserRole.ADMIN)) {
+        throw new ConflictException('CPF já cadastrado.');
+      }
+      return this.attachExistingUserToCorporateOnboarding(
+        existingByCpf.id,
+        { ...body, email },
+        row,
+        company,
+      );
+    }
 
     if (!body.confirmUpdateExisting) {
+      const personConflict = await this.users.findPersonFieldHolderIds(body.cpf, body.mobilePhone);
       if (personConflict.phoneUserId) {
         throw new ConflictException({
           message: 'Celular já cadastrado.',
@@ -389,9 +379,14 @@ export class CorporateManagerOnboardingService {
           code: CORPORATE_ONBOARDING_CPF_EXISTS_CODE,
         });
       }
-    } else {
-      await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(body.cpf, body.mobilePhone);
     }
+
+    await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(
+      body.cpf,
+      body.mobilePhone,
+      undefined,
+      email,
+    );
 
     const manager = await this.users.create({
       name: body.name.trim(),
@@ -403,6 +398,33 @@ export class CorporateManagerOnboardingService {
     });
 
     return this.finalizeCorporateManagerOnboarding(row, company, manager.id);
+  }
+
+  private async attachExistingUserToCorporateOnboarding(
+    userId: string,
+    body: {
+      name: string;
+      email: string;
+      cpf: string;
+      mobilePhone: string;
+      password: string;
+    },
+    row: CorporateManagerOnboardingInvite,
+    company: Company,
+  ) {
+    await this.users.releaseConflictingPersonFieldsForPartnerOnboarding(
+      body.cpf,
+      body.mobilePhone,
+      userId,
+      body.email.trim().toLowerCase(),
+    );
+    await this.users.updateForCorporateInvite(userId, {
+      name: body.name,
+      cpf: body.cpf,
+      mobilePhone: body.mobilePhone,
+      password: body.password,
+    });
+    return this.finalizeCorporateManagerOnboarding(row, company, userId);
   }
 
   private async finalizeCorporateManagerOnboarding(
