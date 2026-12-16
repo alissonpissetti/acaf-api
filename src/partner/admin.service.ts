@@ -24,6 +24,10 @@ import { PayerMembershipFeeStatementService } from '../finance/payer-membership-
 import type { Company, CompanyStatus } from '../corporate/company.entity';
 import { buildCompanyDeletionMeta } from '../corporate/company-deletion';
 import { CompanyInvoice } from '../corporate/company-invoice.entity';
+import { CompanyPaymentMethod } from '../corporate/company-payment-method.entity';
+import { CompanyBenefitSchedule } from '../corporate/company-benefit-schedule.entity';
+import { CorporateManagerOnboardingInvite } from '../corporate-auth/corporate-manager-onboarding-invite.entity';
+import { CorporateManagerOnboardingCnpjChallenge } from '../corporate-auth/corporate-manager-onboarding-cnpj-challenge.entity';
 import { CorporateTermsAcceptance } from '../partner-legal/corporate-terms-acceptance.entity';
 import {
   normalizeCheckInMaxRadiusKmInput,
@@ -59,7 +63,12 @@ import {
   type UnitWeeklySchedule,
 } from './weeklySchedule';
 import { AssociationsService } from '../associations/associations.service';
-import { clampPlatformFeePercent } from './platformFeePolicy';
+import {
+  clampPlatformFeePercent,
+  domainConnectFeePercent,
+  domainDailyFeePercent,
+  domainHealthFeePercent,
+} from './platformFeePolicy';
 import { recomputeConnectPayouts } from './connectPayout';
 import { recalcDailyPassNetForOpenPayout } from './dailyPassSales';
 import {
@@ -184,6 +193,14 @@ export class AdminService {
     private readonly evolutionInstances: Repository<EvolutionInstance>,
     @InjectRepository(CompanyInvoice)
     private readonly companyInvoices: Repository<CompanyInvoice>,
+    @InjectRepository(CompanyPaymentMethod)
+    private readonly companyPaymentMethods: Repository<CompanyPaymentMethod>,
+    @InjectRepository(CompanyBenefitSchedule)
+    private readonly companyBenefitSchedules: Repository<CompanyBenefitSchedule>,
+    @InjectRepository(CorporateManagerOnboardingInvite)
+    private readonly corporateManagerOnboardingInvites: Repository<CorporateManagerOnboardingInvite>,
+    @InjectRepository(CorporateManagerOnboardingCnpjChallenge)
+    private readonly corporateManagerOnboardingCnpjChallenges: Repository<CorporateManagerOnboardingCnpjChallenge>,
     @InjectRepository(CorporateTermsAcceptance)
     private readonly corporateTermsAcceptances: Repository<CorporateTermsAcceptance>,
     @InjectRepository(HealthProfessional)
@@ -392,14 +409,19 @@ export class AdminService {
   getNetworkForPartner(networkId: string, unitIds: string[]) {
     this.assertPartnerCanAccessNetwork(networkId, unitIds);
     const network = this.getNetworkOrThrow(networkId);
-    const domain = getDomain() as ConnectDomain;
+    const isHealthNetwork = networkMovlyVertical(network) === 'health';
     return {
       id: network.id,
       name: network.name,
       logoUrl: normalizeNextcloudPublicUrl(network.logoUrl ?? null),
       social: network.social ?? emptyNetworkSocialContacts(),
-      defaultConnectFeePercent: domain.connectFeePercent,
-      defaultDailyFeePercent: domain.dailyFeePercent,
+      defaultConnectFeePercent: isHealthNetwork
+        ? domainHealthFeePercent()
+        : domainConnectFeePercent(),
+      defaultDailyFeePercent: isHealthNetwork
+        ? domainHealthFeePercent()
+        : domainDailyFeePercent(),
+      defaultHealthFeePercent: domainHealthFeePercent(),
       connectFeePercentOverride: network.connectFeePercentOverride ?? null,
       dailyFeePercentOverride: network.dailyFeePercentOverride ?? null,
     };
@@ -1833,11 +1855,73 @@ export class AdminService {
       throw new BadRequestException(deletion.deleteBlockedReason ?? 'Não é possível excluir a empresa.');
     }
 
+    await this.removeCompanyRecord(id);
+    return { ok: true };
+  }
+
+  /**
+   * Admin: apaga faturas corporativas, lançamentos financeiros vinculados e histórico de uso,
+   * depois remove o cadastro (operação irreversível).
+   */
+  async forceDeleteCompany(id: string) {
+    const company = await this.corporateAccess.findCompanyById(id);
+    if (!company) {
+      throw new NotFoundException('Empresa não encontrada.');
+    }
+
+    await this.purgeCompanyFinancialHistory(company);
+    await this.removeCompanyRecord(id);
+    return { ok: true, forced: true };
+  }
+
+  private async removeCompanyRecord(id: string) {
     await this.commercialLeads.update({ convertedCompanyId: id }, { convertedCompanyId: null });
     await this.corporateTermsAcceptances.delete({ companyId: id });
     await this.corporateEmployees.removeAllForCompany(id);
     await this.corporateAccess.deleteCompany(id);
-    return { ok: true };
+  }
+
+  private async purgeCompanyFinancialHistory(company: Company) {
+    const companyId = company.id;
+
+    const employees = await this.corporateEmployees.listEmployees(companyId);
+    for (const employee of employees) {
+      await this.corporateEmployees.forceRemoveEmployeeFromCompany(companyId, employee.id);
+    }
+
+    await this.companyInvoices.delete({ companyId });
+    await this.companyPaymentMethods.delete({ companyId });
+    await this.companyBenefitSchedules.delete({ companyId });
+    await this.corporateManagerOnboardingInvites.delete({ companyId });
+    await this.corporateManagerOnboardingCnpjChallenges.delete({ companyId });
+
+    const receivableRows = await this.receivables.find({
+      where: { payerKind: 'company', payerRefId: companyId },
+    });
+    for (const row of receivableRows) {
+      row.status = CashEntryStatus.CANCELLED;
+      await this.receivables.save(row);
+      await this.receivables.remove(row);
+    }
+
+    const companyDocument = company.cnpj?.replace(/\D/g, '') ?? '';
+    if (companyDocument) {
+      const supplierRows = await this.suppliers.find({
+        where: { document: companyDocument },
+        select: ['id'],
+      });
+      const supplierIds = supplierRows.map((row) => row.id);
+      if (supplierIds.length) {
+        const payableRows = await this.payables.find({
+          where: { supplierId: In(supplierIds) },
+        });
+        for (const row of payableRows) {
+          row.status = CashEntryStatus.CANCELLED;
+          await this.payables.save(row);
+          await this.payables.remove(row);
+        }
+      }
+    }
   }
 
   async removeCompanyEmployee(companyId: string, employeeId: string) {
@@ -1854,6 +1938,10 @@ export class AdminService {
 
     await this.corporateEmployees.removeEmployee(companyId, employeeId);
     return { ok: true };
+  }
+
+  forceRemoveCompanyEmployee(companyId: string, employeeId: string) {
+    return this.corporateEmployees.forceRemoveEmployeeFromCompany(companyId, employeeId);
   }
 
   async patchCompanyEmployee(

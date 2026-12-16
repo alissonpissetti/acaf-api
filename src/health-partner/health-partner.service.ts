@@ -17,6 +17,7 @@ import { partnerPortalBaseUrl } from '../partner-auth/partner-portal-invite-url'
 import { UnitCoordinatesService } from '../partner/unit-coordinates.service';
 import { loadStore } from '../partner/store';
 import { networkMovlyVertical } from '../partner/movly-vertical';
+import { isRemotePhotoUrl, normalizeNextcloudPublicUrl } from '../partner/photoUrls';
 import { PartnerAccessService } from '../platform-users/partner-access.service';
 import { UserRole } from '../users/user.entity';
 import { isValidCpf, normalizeCpf } from '../users/person.utils';
@@ -802,10 +803,18 @@ export class HealthPartnerService {
       displayName: pro.displayName,
       bio: pro.bio,
       specialties: parseSpecialtiesJson(pro.specialtiesJson),
+      photoUrl: this.professionalPhotoPublicUrl(pro.photoPath),
       publicListing: pro.publicListing,
       soloNetworkId: pro.soloNetworkId,
       soloUnitId: pro.soloUnitId,
     };
+  }
+
+  private professionalPhotoPublicUrl(photoPath: string | null | undefined): string | null {
+    const ref = photoPath?.trim();
+    if (!ref) return null;
+    if (isRemotePhotoUrl(ref)) return normalizeNextcloudPublicUrl(ref);
+    return ref;
   }
 
   async catalogList(filters?: { city?: string; q?: string }) {
@@ -814,10 +823,11 @@ export class HealthPartnerService {
     const q = filters?.q?.trim().toLowerCase();
 
     const professionals = await this.professionals.find();
-    const allLinks = await this.links.find({ where: { status: 'active' } });
+    const allLinks = await this.links.find({
+      where: { visibleInApp: true, status: In(['active', 'removed']) },
+    });
     const linksByPro = new Map<string, ClinicProfessionalLink[]>();
     for (const link of allLinks) {
-      if (!link.visibleInApp) continue;
       const list = linksByPro.get(link.professionalId) ?? [];
       list.push(link);
       linksByPro.set(link.professionalId, list);
@@ -827,6 +837,7 @@ export class HealthPartnerService {
       professionalId: string;
       displayName: string;
       bio: string | null;
+      photoUrl: string | null;
       specialties: string[];
       kind: 'solo' | 'clinic';
       unitId: string;
@@ -842,13 +853,14 @@ export class HealthPartnerService {
 
       if (pro.publicListing && pro.soloUnitId) {
         const unit = store.units.find((u) => u.id === pro.soloUnitId);
-        if (!unit?.dailyPassActive) continue;
+        if (!unit) continue;
         if (city && unit.city.toLowerCase() !== city) continue;
         if (q && !hay.includes(q) && !unit.city.toLowerCase().includes(q)) continue;
         items.push({
           professionalId: pro.id,
           displayName: pro.displayName,
           bio: pro.bio,
+          photoUrl: this.professionalPhotoPublicUrl(pro.photoPath),
           specialties,
           kind: 'solo',
           unitId: unit.id,
@@ -862,7 +874,7 @@ export class HealthPartnerService {
       const links = linksByPro.get(pro.id) ?? [];
       for (const link of links) {
         const unit = store.units.find((u) => u.id === link.unitId);
-        if (!unit?.dailyPassActive) continue;
+        if (!unit) continue;
         const network = store.networks.find((n) => n.id === link.networkId);
         if (city && unit.city.toLowerCase() !== city) continue;
         const label = `${pro.displayName} ${network?.name ?? ''}`.toLowerCase();
@@ -871,6 +883,7 @@ export class HealthPartnerService {
           professionalId: pro.id,
           displayName: pro.displayName,
           bio: pro.bio,
+          photoUrl: this.professionalPhotoPublicUrl(pro.photoPath),
           specialties,
           kind: 'clinic',
           unitId: unit.id,
@@ -880,6 +893,32 @@ export class HealthPartnerService {
           dailyPassPrice: link.dailyPassPrice != null ? Number(link.dailyPassPrice) : unit.dailyPassPrice,
         });
       }
+    }
+
+    const coveredUnitIds = new Set(items.map((i) => i.unitId));
+    for (const unit of store.units) {
+      if (coveredUnitIds.has(unit.id)) continue;
+      const network = store.networks.find((n) => n.id === unit.networkId);
+      if (!network || networkMovlyVertical(network) !== 'health') continue;
+      const specialties = unit.modalities ?? [];
+      const displayName = unit.unitName?.trim() || network.name;
+      const hay =
+        `${displayName} ${network.name} ${specialties.join(' ')} ${unit.neighborhood}`.toLowerCase();
+      if (city && unit.city.toLowerCase() !== city) continue;
+      if (q && !hay.includes(q) && !unit.city.toLowerCase().includes(q)) continue;
+      items.push({
+        professionalId: `unit-fallback:${unit.id}`,
+        displayName,
+        bio: unit.description?.trim() || null,
+        photoUrl: null,
+        specialties,
+        kind: 'clinic',
+        unitId: unit.id,
+        networkId: unit.networkId,
+        networkName: network.name,
+        city: unit.city,
+        dailyPassPrice: unit.dailyPassPrice,
+      });
     }
 
     items.sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));

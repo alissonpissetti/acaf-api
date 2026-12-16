@@ -8,6 +8,17 @@ export function parseMovlyVerticalParam(value?: string | null): MovlyVertical {
   return value === 'health' ? 'health' : 'fitness';
 }
 
+/** Query `vertical` em `/catalog` — `wellness` é alias de `fitness`. */
+export function parseOptionalCatalogVerticalParam(
+  value?: string | null,
+): MovlyVertical | undefined {
+  const raw = value?.trim().toLowerCase();
+  if (!raw) return undefined;
+  if (raw === 'health') return 'health';
+  if (raw === 'fitness' || raw === 'wellness') return 'fitness';
+  return undefined;
+}
+
 export function networkMovlyVertical(network: AdminNetwork | undefined): MovlyVertical {
   return network?.movlyVertical === 'health' ? 'health' : 'fitness';
 }

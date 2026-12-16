@@ -3,6 +3,7 @@ import {
   filterUnitIdsByVertical,
   networkMovlyVertical,
   parseMovlyVerticalParam,
+  parseOptionalCatalogVerticalParam,
 } from './movly-vertical';
 import type { ApiStore, GymUnit } from './types';
 
@@ -33,6 +34,14 @@ describe('movly-vertical', () => {
   it('parseMovlyVerticalParam', () => {
     expect(parseMovlyVerticalParam(undefined)).toBe('fitness');
     expect(parseMovlyVerticalParam('health')).toBe('health');
+  });
+
+  it('parseOptionalCatalogVerticalParam', () => {
+    expect(parseOptionalCatalogVerticalParam(undefined)).toBeUndefined();
+    expect(parseOptionalCatalogVerticalParam('')).toBeUndefined();
+    expect(parseOptionalCatalogVerticalParam('wellness')).toBe('fitness');
+    expect(parseOptionalCatalogVerticalParam('fitness')).toBe('fitness');
+    expect(parseOptionalCatalogVerticalParam('health')).toBe('health');
   });
 
   it('filtra unidades por vertical health', () => {

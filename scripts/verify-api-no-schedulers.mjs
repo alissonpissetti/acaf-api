@@ -9,6 +9,7 @@ const root = path.resolve(import.meta.dirname, '..', 'src');
 
 const forbidden = [
   { file: 'partner/partner.module.ts', symbol: 'AssociateRepasseDailyScheduler' },
+  { file: 'partner/partner.module.ts', symbol: 'PayoutReleaseScheduler' },
   { file: 'social-posts/social-posts.module.ts', symbol: 'SocialPostsSyncScheduler' },
   { file: 'social-posts/social-posts.module.ts', symbol: 'SocialPostsManualReminderScheduler' },
   { file: 'evolution/evolution.module.ts', symbol: 'EvolutionInboxJobsScheduler' },

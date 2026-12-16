@@ -14,6 +14,7 @@ import { UnitScheduleService } from './unit-schedule.service';
 import { ConnectCheckoutService } from '../asaas/connect-checkout.service';
 import { ConnectPlanChangeService } from '../asaas/connect-plan-change.service';
 import { AccountReceivable } from '../finance/account-receivable.entity';
+import { HealthConsultationSaleBackfillService } from './health-consultation-sale-backfill.service';
 
 describe('PartnerService', () => {
   let service: PartnerService;
@@ -83,6 +84,10 @@ describe('PartnerService', () => {
           provide: getRepositoryToken(AccountReceivable),
           useValue: {},
         },
+        {
+          provide: HealthConsultationSaleBackfillService,
+          useValue: { run: async () => ({ enriched: 0, created: 0, skippedFitness: 0 }) },
+        },
       ],
     }).compile();
 
@@ -93,10 +98,12 @@ describe('PartnerService', () => {
     expect(service.getHealth()).toEqual({ status: 'ok', service: 'connect-api' });
   });
 
-  it('returns bootstrap from persisted store', () => {
-    const boot = service.getBootstrap();
+  it('returns bootstrap from persisted store', async () => {
+    const boot = await service.getBootstrap();
     expect(boot).toMatchObject({ units: [] });
     expect(typeof boot.networkId).toBe('string');
     expect(typeof boot.networkName).toBe('string');
+    expect(typeof boot.defaultHealthFeePercent).toBe('number');
+    expect(typeof boot.defaultDailyFeePercent).toBe('number');
   });
 });

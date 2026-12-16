@@ -47,12 +47,17 @@ import { ModalitiesService } from '../modalities/modalities.service';
 import {
   getCheckInMaxRadiusKmFromMemory,
   getGymSwitchMinCheckinsAtUnitFromMemory,
+  getHealthFeePercentFromMemory,
 } from '../system-settings/system-settings.service';
 import { getDomain, loadStore, updateStore } from './store';
+import { createEmptyStore } from './store-normalize';
 import { PartnerStorePersistenceService } from './partner-store-persistence.service';
-import { assertHealthUnitPatch, networkMovlyVertical } from './movly-vertical';
+import {
+  assertHealthUnitPatch,
+  networkMovlyVertical,
+  verticalForUnit,
+} from './movly-vertical';
 import { GoogleCalendarSyncService } from '../health-calendar/google-calendar-sync.service';
-import type { MovlyVertical } from './types';
 import { assertUnitAccess, filterStoreByUnitIds } from './partnerAccess';
 import {
   formatOpenHoursSummary,
@@ -67,9 +72,11 @@ import {
   type ModalityReservation,
   type ModalitySlotOverride,
   type ModalitySlotTemplate,
+  type MovlyVertical,
   type NetworkSocialContacts,
 } from './types';
 import { AdminService } from './admin.service';
+import { HealthConsultationSaleBackfillService } from './health-consultation-sale-backfill.service';
 import { currentMonthLabelBr } from './payoutMonth';
 import { buildNewUnit, emptyMonthlyPayout, type CreateUnitInput } from './unitFactory';
 import { CorporateAccessService } from '../corporate/corporate-access.service';
@@ -78,6 +85,7 @@ import { CorporateBenefitPolicyService } from '../corporate/corporate-benefit-po
 import { resolveCorporateConnectPlanQuote } from '../corporate/connect-corporate-pricing';
 import { currentMonthKey } from '../corporate/corporate-domain';
 import { registerDailyPassPurchase } from './dailyPassSales';
+import { PayoutReleaseService } from './payout-release.service';
 import { isRemotePhotoUrl, resolveCatalogPhotoUrl, sanitizeUnitPhotosForApi } from './photoUrls';
 import { UnitScheduleService } from './unit-schedule.service';
 import { UnitCoordinatesService } from './unit-coordinates.service';
@@ -110,6 +118,7 @@ import {
   type SetDefaultConnectPaymentMethodInput,
 } from '../asaas/connect-payment-method.service';
 import { getPartnerClientDetail, listPartnerClients } from './partnerClients';
+import { ConnectOneTimeCheckoutService } from './connect-one-time-checkout.service';
 
 function scopeFromQuery(scope?: string): UnitScope {
   return scope === 'all' ? 'all' : 'single';
@@ -134,6 +143,7 @@ export class PartnerService {
     private readonly connectCheckout: ConnectCheckoutService,
     private readonly connectPlanChange: ConnectPlanChangeService,
     private readonly connectPaymentMethods: ConnectPaymentMethodService,
+    private readonly oneTimeCheckout: ConnectOneTimeCheckoutService,
     private readonly config: ConfigService,
     private readonly users: UsersService,
     @InjectRepository(AccountReceivable)
@@ -142,10 +152,48 @@ export class PartnerService {
     private readonly partnerAccess: PartnerAccessService,
     @Inject(forwardRef(() => GoogleCalendarSyncService))
     private readonly googleCalendarSync: GoogleCalendarSyncService,
+    private readonly healthConsultationSaleBackfill: HealthConsultationSaleBackfillService,
+    private readonly payoutReleases: PayoutReleaseService,
   ) {}
+
+  /** Saldo de saque (vendas compensadas no Asaas − saques) e vendas a liberar. */
+  getWithdrawalBalance(scope?: string, unitIds?: string[], vertical?: MovlyVertical) {
+    if (!unitIds?.length) return this.payoutReleases.balance([]);
+    const store = scopedStore(unitIds, vertical);
+    const ids = scopeFromQuery(scope) === 'all' ? store.units.map((u) => u.id) : [store.activeUnitId];
+    return this.payoutReleases.balance(ids.filter(Boolean));
+  }
+
+  createWithdrawal(
+    body: { amount?: number; payoutMethodId?: string; payoutMethodLabel?: string; note?: string; scope?: string },
+    unitIds?: string[],
+    vertical?: MovlyVertical,
+    requestedByUserId?: string | null,
+  ) {
+    if (!unitIds?.length) return this.payoutReleases.createWithdrawal([], body, requestedByUserId);
+    const store = scopedStore(unitIds, vertical);
+    const ids = scopeFromQuery(body.scope) === 'all' ? store.units.map((u) => u.id) : [store.activeUnitId];
+    return this.payoutReleases.createWithdrawal(ids.filter(Boolean), body, requestedByUserId);
+  }
 
   private async ensureOperationalStoreReady(): Promise<void> {
     await this.partnerStorePersistence.whenReady();
+  }
+
+  private async maybeBackfillHealthConsultationExtrato(
+    vertical?: MovlyVertical,
+    unitIds?: string[],
+  ): Promise<void> {
+    await this.ensureOperationalStoreReady();
+    const store = loadStore();
+    const scopedUnits = unitIds?.length
+      ? store.units.filter((u) => unitIds.includes(u.id))
+      : store.units;
+    const wantsHealth =
+      vertical === 'health' ||
+      scopedUnits.some((u) => verticalForUnit(store, u) === 'health');
+    if (!wantsHealth) return;
+    await this.healthConsultationSaleBackfill.run({ createMissingSales: true });
   }
 
   private resolvePartnerNetworkId(unitIds?: string[]): string {
@@ -214,6 +262,7 @@ export class PartnerService {
         : {};
     return {
       ...domain,
+      healthFeePercent: getHealthFeePercentFromMemory(),
       modalityCatalog: await this.modalities.listActiveNames(catalog),
       checkInMaxRadiusKm: maxRadiusKm,
       checkInGeo: { ...checkInGeo, maxRadiusKm },
@@ -221,9 +270,15 @@ export class PartnerService {
     };
   }
 
-  getBootstrap(unitIds?: string[], vertical?: MovlyVertical) {
+  async getBootstrap(unitIds?: string[], vertical?: MovlyVertical) {
+    await this.maybeBackfillHealthConsultationExtrato(vertical, unitIds);
+    const globalFeeDefaults = portalFeeFieldsFromStore({
+      ...createEmptyStore(),
+      networkId: '',
+    });
     if (!unitIds?.length) {
       return {
+        ...globalFeeDefaults,
         networkId: '',
         networkName: '',
         activeUnitId: '',
@@ -252,7 +307,8 @@ export class PartnerService {
     };
   }
 
-  getPortal(scope?: string, unitIds?: string[], vertical?: MovlyVertical) {
+  async getPortal(scope?: string, unitIds?: string[], vertical?: MovlyVertical) {
+    await this.maybeBackfillHealthConsultationExtrato(vertical, unitIds);
     const store = scopedStore(unitIds, vertical);
     return portalPayloadFromStore(store, true, scopeFromQuery(scope));
   }
@@ -468,10 +524,19 @@ export class PartnerService {
     occurrenceDate?: string;
     companyName?: string;
     companySlug?: string;
+    validWindowStart?: string;
+    validWindowEnd?: string;
+    pricePaid?: number;
+    allowedModalities?: string[];
+    /** Checkout avulso pago no app (connect-one-time) — vincula a venda à compensação Asaas. */
+    oneTimePaymentId?: string;
   }) {
     const store = loadStore();
     const unit = store.units.find((u) => u.id === body.unitId);
     if (!unit) throw new NotFoundException('Unidade não encontrada.');
+    // Consulta saúde: a venda já foi lançada na reserva (POST de agendamento, `sale-hc-*`).
+    // O app só emite o código de check-in aqui; registrar de novo duplicaria o extrato e o saque.
+    const isHealthBookingCode = (body.offerId ?? '').startsWith('health-');
 
     const occurrenceDate = body.occurrenceDate ?? new Date().toISOString().slice(0, 10);
     let pricingRuleId: string | null = null;
@@ -480,7 +545,12 @@ export class PartnerService {
     let validWindowEnd: string | undefined;
     let pricePaid: number | undefined;
 
-    if (body.offerId) {
+    if (body.validWindowStart && body.validWindowEnd) {
+      validWindowStart = body.validWindowStart;
+      validWindowEnd = body.validWindowEnd;
+      if (body.pricePaid != null) pricePaid = body.pricePaid;
+      if (body.allowedModalities?.length) allowedModalities = body.allowedModalities;
+    } else if (body.offerId) {
       const offer = resolveDailyPassOffer(unit, body.offerId, occurrenceDate);
       if (!offer) {
         throw new BadRequestException('Oferta de diária inválida para esta data.');
@@ -510,16 +580,23 @@ export class PartnerService {
         occurrenceDate,
       });
 
-      registerDailyPassPurchase(s, {
-        unitId: body.unitId,
-        holderName: body.holderName,
-        code: body.code,
-        pricePaid: pricePaid ?? unit.dailyPassPrice,
-        occurrenceDate,
-        companyName: body.companyName,
-        companySlug: body.companySlug,
-      });
+      if (!isHealthBookingCode) {
+        registerDailyPassPurchase(s, {
+          unitId: body.unitId,
+          holderName: body.holderName,
+          code: body.code,
+          pricePaid: pricePaid ?? unit.dailyPassPrice,
+          occurrenceDate,
+          companyName: body.companyName,
+          companySlug: body.companySlug,
+          connectOneTimePaymentId: body.oneTimePaymentId,
+        });
+      }
     });
+    const oneTimePaymentId = body.oneTimePaymentId?.trim();
+    if (oneTimePaymentId && !isHealthBookingCode) {
+      void this.payoutReleases.refreshForConnectPayment(oneTimePaymentId).catch(() => undefined);
+    }
     return { ok: true, issued: body.code, pricePaid: pricePaid ?? unit.dailyPassPrice };
   }
 
@@ -735,6 +812,26 @@ export class PartnerService {
     body: ConnectSubscriptionCheckoutInput,
   ): Promise<ConnectSubscriptionCheckoutResult> {
     return this.connectCheckout.checkout(body);
+  }
+
+  startConnectOneTimePix(userId: string, amount: number) {
+    return this.oneTimeCheckout.startPixSession(userId, amount);
+  }
+
+  confirmConnectOneTimePix(userId: string, paymentId: string, amount: number) {
+    return this.oneTimeCheckout.confirmPixPayment(userId, paymentId, amount);
+  }
+
+  pollConnectOneTimePix(userId: string, paymentId: string, amount: number) {
+    return this.oneTimeCheckout.pollPixPayment(userId, paymentId, amount);
+  }
+
+  chargeConnectOneTimeCard(
+    userId: string,
+    amount: number,
+    input: import('./connect-one-time-checkout.service').OneTimeCardChargeInput,
+  ) {
+    return this.oneTimeCheckout.chargeCard(userId, amount, input);
   }
 
   addConnectPaymentMethod(body: AddConnectPaymentMethodInput) {
@@ -1180,11 +1277,15 @@ export class PartnerService {
     }
   }
 
-  async getCatalogCities() {
+  async getCatalogCities(filters?: { vertical?: MovlyVertical }) {
     const store = loadStore();
     const allowedNetworkIds = await this.catalogAccessibleNetworkIds(store);
     const cities = new Set<string>();
-    for (const unit of this.unitsForCatalog(store)) {
+    for (const unit of this.filterUnitsForCatalogVertical(
+      store,
+      this.unitsForCatalog(store),
+      filters?.vertical,
+    )) {
       if (!allowedNetworkIds.has(unit.networkId)) continue;
       const city = unit.city.split('/')[0].trim();
       if (city) cities.add(city);
@@ -1192,14 +1293,18 @@ export class PartnerService {
     return { cities: [...cities].sort((a, b) => a.localeCompare(b, 'pt-BR')) };
   }
 
-  async getCatalog(filters?: { city?: string; q?: string }) {
+  async getCatalog(filters?: { city?: string; q?: string; vertical?: MovlyVertical }) {
     const store = loadStore();
     const allowedNetworkIds = await this.catalogAccessibleNetworkIds(store);
     const networkMap = new Map(store.networks.map((n) => [n.id, n]));
     const cityNeedle = filters?.city?.trim().toLowerCase();
     const q = filters?.q?.trim().toLowerCase();
 
-    let units = this.unitsForCatalog(store).filter((u) => allowedNetworkIds.has(u.networkId));
+    let units = this.filterUnitsForCatalogVertical(
+      store,
+      this.unitsForCatalog(store),
+      filters?.vertical,
+    ).filter((u) => allowedNetworkIds.has(u.networkId));
     if (cityNeedle) {
       units = units.filter((u) => u.city.toLowerCase().includes(cityNeedle));
     }
@@ -1227,6 +1332,7 @@ export class PartnerService {
         id: network.id,
         name: network.name,
         logoUrl: network.logoUrl ?? null,
+        movlyVertical: networkMovlyVertical(network),
         unitCount: units.filter((u) => u.networkId === network.id).length,
         social: catalogNetworkSocial(network.social),
       }))
@@ -1235,12 +1341,13 @@ export class PartnerService {
     return { networks, units: unitRows };
   }
 
-  async getCatalogUnit(unitId: string) {
+  async getCatalogUnit(unitId: string, vertical?: MovlyVertical) {
     const store = loadStore();
     const allowedNetworkIds = await this.catalogAccessibleNetworkIds(store);
     const unit = this.unitsForCatalog(store).find((u) => u.id === unitId);
     if (!unit) throw new NotFoundException('Unidade não encontrada.');
     this.assertUnitVisibleInCatalog(unit, allowedNetworkIds);
+    this.assertCatalogVertical(unit, store, vertical);
     const network = store.networks.find((n) => n.id === unit.networkId);
     return this.toCatalogUnitDto(unit, network, true);
   }
@@ -1275,6 +1382,26 @@ export class PartnerService {
     this.streamDataUrl(photoRef, res);
   }
 
+  private filterUnitsForCatalogVertical(
+    store: ApiStore,
+    units: GymUnit[],
+    vertical?: MovlyVertical,
+  ): GymUnit[] {
+    if (!vertical) return units;
+    return units.filter((u) => verticalForUnit(store, u) === vertical);
+  }
+
+  private assertCatalogVertical(
+    unit: GymUnit,
+    store: ApiStore,
+    vertical?: MovlyVertical,
+  ): void {
+    if (!vertical) return;
+    if (verticalForUnit(store, unit) !== vertical) {
+      throw new NotFoundException('Unidade não encontrada.');
+    }
+  }
+
   /** Unidades de redes cadastradas no admin (sem órfãs de teste). */
   private unitsForCatalog(store: { networks: { id: string }[]; units: GymUnit[] }): GymUnit[] {
     const networkIds = new Set(store.networks.map((n) => n.id));
@@ -1304,6 +1431,7 @@ export class PartnerService {
       networkId: unit.networkId,
       networkName: network?.name ?? unit.networkId,
       networkLogoUrl: network?.logoUrl ?? null,
+      movlyVertical: network ? networkMovlyVertical(network) : ('fitness' as const),
       networkSocial: catalogNetworkSocial(network?.social),
       name: unit.unitName,
       unitName: unit.unitName,

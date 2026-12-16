@@ -8,7 +8,7 @@
 | `GOOGLE_CALENDAR_CLIENT_SECRET` | OAuth Client Secret |
 | `GOOGLE_CALENDAR_REDIRECT_URI` | Callback público, ex. `https://api.seudominio.com/api/partner/health/calendar/connections/google/callback` |
 | `CALENDAR_TOKEN_ENCRYPTION_KEY` | Segredo ≥ 32 caracteres para AES (refresh token e URLs iCal) |
-| `HEALTH_PARTNER_PORTAL_URL` | URL do portal saúde (redirect pós-OAuth), ex. `http://localhost:5177` |
+| `HEALTH_PARTNER_PORTAL_URL` | URL do portal saúde (redirect pós-OAuth), ex. `http://localhost:5217` |
 | `HEALTH_CALENDAR_SYNC_ENABLED` | `true` (padrão) no processo **jobs** — renovação de watch + polling plano B |
 | `GOOGLE_CALENDAR_WEBHOOK_URL` | **HTTPS** público, ex. `https://api…/api/public/google/calendar/webhook` |
 | `HEALTH_CALENDAR_GOOGLE_WATCH_ENABLED` | `true` (padrão) — desliga push se `false` |

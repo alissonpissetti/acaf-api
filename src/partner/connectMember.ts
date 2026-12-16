@@ -309,6 +309,7 @@ export type ConnectMemberCheckInItem = {
   unitId: string;
   unitName: string;
   type: CheckInLogEntry['type'];
+  code: string;
   modalityLabel: string;
   validatedAt: string;
   status: 'validated' | 'pending_partner';
@@ -320,8 +321,10 @@ function unitDisplayName(store: ApiStore, unitId: string): string {
   return unit.unitName?.trim() || unit.neighborhood || unitId;
 }
 
-function checkInModalityLabel(type: CheckInLogEntry['type']): string {
-  return type === 'daily_pass' ? 'Diária' : 'Plano Movly';
+function checkInModalityLabel(entry: Pick<CheckInLogEntry, 'type' | 'code'>): string {
+  const code = entry.code?.trim().toUpperCase() ?? '';
+  if (code.startsWith('CONS-')) return 'Consulta';
+  return entry.type === 'daily_pass' ? 'Diária' : 'Plano Movly';
 }
 
 export function listConnectMemberCheckInsForUser(
@@ -344,7 +347,8 @@ export function listConnectMemberCheckInsForUser(
       unitId: e.unitId,
       unitName: unitDisplayName(store, e.unitId),
       type: e.type,
-      modalityLabel: checkInModalityLabel(e.type),
+      code: e.code,
+      modalityLabel: checkInModalityLabel(e),
       validatedAt: e.validatedAt,
       status: 'validated' as const,
     }));
@@ -362,7 +366,8 @@ export function listConnectMemberCheckInsForUser(
       unitId: p.unitId,
       unitName: unitDisplayName(store, p.unitId),
       type: p.type,
-      modalityLabel: checkInModalityLabel(p.type),
+      code: p.code,
+      modalityLabel: checkInModalityLabel({ type: p.type, code: p.code }),
       validatedAt: p.requestedAt,
       status: 'pending_partner' as const,
     }));

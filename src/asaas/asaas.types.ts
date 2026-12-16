@@ -43,6 +43,10 @@ export type AsaasPayment = {
   billingType?: string;
   dueDate?: string;
   paymentDate?: string;
+  /** Data de confirmação do pagamento (cartão aprovado). */
+  confirmedDate?: string;
+  /** Data em que o cliente pagou (PIX/boleto). */
+  clientPaymentDate?: string;
   /** Data prevista de crédito (cartão). */
   estimatedCreditDate?: string;
   /** Data efetiva de crédito na conta Asaas. */

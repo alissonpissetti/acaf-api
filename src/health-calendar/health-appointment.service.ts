@@ -15,6 +15,8 @@ import { UsersService } from '../users/users.service';
 import { isValidCpf, normalizeCpf, normalizeMobilePhone } from '../users/person.utils';
 import { HealthAvailabilityService } from './health-availability.service';
 import { HealthCalendarUnitResolver } from './health-calendar-unit.util';
+import { HealthProfessional } from '../health-partner/health-professional.entity';
+import { loadStore } from '../partner/store';
 
 @Injectable()
 export class HealthAppointmentService {
@@ -27,6 +29,8 @@ export class HealthAppointmentService {
     private readonly googleOAuth: GoogleCalendarOAuthService,
     private readonly googleSync: GoogleCalendarSyncService,
     private readonly users: UsersService,
+    @InjectRepository(HealthProfessional)
+    private readonly professionals: Repository<HealthProfessional>,
   ) {}
 
   async createAppointment(
@@ -104,6 +108,117 @@ export class HealthAppointmentService {
     return { ...this.toDto(row), googleCalendarSynced };
   }
 
+  /** Agendamento pelo app (paciente logado). */
+  async createPatientAppointment(
+    patientUserId: string,
+    input: {
+      unitId: string;
+      professionalUserId: string;
+      startAt: string;
+      endAt: string;
+      specialty?: string;
+      notes?: string;
+      connectOneTimePaymentId?: string;
+    },
+  ) {
+    const ctx = this.unitResolver.assertHealthUnit(input.unitId);
+    if (!ctx) throw new NotFoundException('Atendimento não encontrado.');
+
+    const startAt = new Date(input.startAt);
+    const endAt = new Date(input.endAt);
+    if (Number.isNaN(startAt.getTime()) || Number.isNaN(endAt.getTime()) || endAt <= startAt) {
+      throw new BadRequestException('Horário inválido.');
+    }
+
+    const patient = await this.resolvePatientIdentity({
+      patientName: 'Paciente',
+      patientUserId,
+    });
+
+    await this.cancelAppointmentsContainedInInterval(
+      patientUserId,
+      input.unitId,
+      startAt,
+      endAt,
+    );
+
+    if (
+      await this.availability.hasConflict(
+        input.professionalUserId,
+        input.unitId,
+        startAt,
+        endAt,
+      )
+    ) {
+      throw new BadRequestException(
+        'Horário indisponível. Escolha outro horário ou atualize a lista.',
+      );
+    }
+
+    let row: HealthAppointment;
+    try {
+      row = await this.appointments.save(
+        this.appointments.create({
+          unitId: input.unitId,
+          networkId: ctx.network.id,
+          professionalUserId: input.professionalUserId,
+          startAt,
+          endAt,
+          specialty: input.specialty?.trim() || '',
+          patientName: patient.patientName,
+          patientPhone: patient.patientPhone,
+          patientUserId: patient.patientUserId,
+          patientEmail: patient.patientEmail,
+          patientCpf: patient.patientCpf,
+          notes: input.notes?.trim() || null,
+          status: 'confirmed',
+          createdByUserId: patientUserId,
+          createdByRole: 'patient_app',
+          googleEventId: null,
+          googleCalendarId: null,
+          connectOneTimePaymentId: input.connectOneTimePaymentId?.trim() || null,
+        }),
+      );
+    } catch (err) {
+      this.rethrowAppointmentSaveError(err);
+    }
+
+    const googleCalendarSynced = await this.pushToGoogle(
+      input.professionalUserId,
+      patientUserId,
+      row,
+    );
+    return { ...this.toDto(row), googleCalendarSynced };
+  }
+
+  async findPatientAppointment(patientUserId: string, appointmentId: string) {
+    const row = await this.appointments.findOne({ where: { id: appointmentId.trim() } });
+    if (!row || row.patientUserId !== patientUserId.trim()) return null;
+    return row;
+  }
+
+  ensurePatientCancelAllowed(row: HealthAppointment, minCancelHoursBefore = 8) {
+    if (row.status === 'cancelled') return;
+    const minHours = Math.max(1, minCancelHoursBefore);
+    const startMs = new Date(row.startAt).getTime();
+    const deadlineMs = startMs - minHours * 60 * 60 * 1000;
+    if (Date.now() > deadlineMs) {
+      throw new BadRequestException(
+        `Cancelamento só é permitido até ${minHours} horas antes do horário da consulta.`,
+      );
+    }
+  }
+
+  async applyPatientCancellation(row: HealthAppointment, patientUserId: string) {
+    if (row.status === 'cancelled') return;
+    row.status = 'cancelled';
+    await this.appointments.save(row);
+    void this.googleSync.restoreGoogleSlotAfterCancelledAppointment(
+      [row.professionalUserId, row.createdByUserId, patientUserId],
+      row,
+    );
+  }
+
   async updateAppointment(
     actorUserId: string,
     appointmentId: string,
@@ -171,6 +286,22 @@ export class HealthAppointmentService {
     );
 
     return { ...this.toDto(row), googleCalendarSynced };
+  }
+
+  async cancelPatientAppointment(
+    patientUserId: string,
+    appointmentId: string,
+    options?: { minCancelHoursBefore?: number },
+  ) {
+    const row = await this.appointments.findOne({ where: { id: appointmentId } });
+    if (!row) throw new NotFoundException('Agendamento não encontrado.');
+    if (row.patientUserId !== patientUserId) {
+      throw new BadRequestException('Você não pode cancelar esta consulta.');
+    }
+    if (row.status === 'cancelled') return { ok: true };
+    this.ensurePatientCancelAllowed(row, options?.minCancelHoursBefore ?? 8);
+    await this.applyPatientCancellation(row, patientUserId);
+    return { ok: true };
   }
 
   async cancelAppointment(actorUserId: string, appointmentId: string) {
@@ -364,6 +495,58 @@ export class HealthAppointmentService {
     const access = await this.healthAccess.resolveAccess(actorUserId);
     if (access.health.roles.isClinicManager) return 'clinic_manager';
     return 'professional';
+  }
+
+  /** Consultas do paciente no app Movly (aba Minha conta). */
+  async listForPatientApp(patientUserId: string, limit = 40) {
+    const trimmed = patientUserId.trim();
+    if (!trimmed) return { appointments: [] as const, history: [] as const };
+
+    const take = Math.min(Math.max(limit, 1), 80);
+    const rows = await this.appointments.find({
+      where: { patientUserId: trimmed },
+      order: { startAt: 'DESC' },
+      take,
+    });
+
+    const store = loadStore();
+    const pros = await this.professionals.find();
+    const proByUserId = new Map(pros.filter((p) => p.userId).map((p) => [p.userId!, p]));
+
+    const mapped = rows.map((row) => {
+      const unit = store.units.find((u) => u.id === row.unitId);
+      const network = store.networks.find((n) => n.id === row.networkId);
+      const pro = proByUserId.get(row.professionalUserId);
+      return {
+        id: row.id,
+        unitId: row.unitId,
+        unitName: unit?.unitName?.trim() || row.unitId,
+        networkName: network?.name ?? null,
+        professionalName: pro?.displayName?.trim() || null,
+        startAt: row.startAt.toISOString(),
+        endAt: row.endAt.toISOString(),
+        specialty: row.specialty,
+        status: row.status,
+      };
+    });
+
+    const now = Date.now();
+    const upcoming = mapped
+      .filter((a) => {
+        if (a.status !== 'confirmed' && a.status !== 'checked_in') return false;
+        return new Date(a.startAt).getTime() >= now;
+      })
+      .sort((a, b) => new Date(a.startAt).getTime() - new Date(b.startAt).getTime());
+
+    const history = mapped
+      .filter((a) => {
+        if (a.status === 'cancelled') return true;
+        if (a.status === 'checked_in') return true;
+        return new Date(a.endAt).getTime() < now;
+      })
+      .sort((a, b) => new Date(b.startAt).getTime() - new Date(a.startAt).getTime());
+
+    return { appointments: upcoming, history };
   }
 
   private toDto(row: HealthAppointment) {

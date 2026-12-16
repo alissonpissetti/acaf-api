@@ -15,6 +15,8 @@ import { GoogleCalendarWebhookController } from './google-calendar-webhook.contr
 import { HealthAppointment } from './health-appointment.entity';
 import { HealthAppointmentService } from './health-appointment.service';
 import { HealthAvailabilityService } from './health-availability.service';
+import { MemberAuthModule } from '../member-auth/member-auth.module';
+import { HealthCatalogBookingService } from './health-catalog-booking.service';
 import { HealthCalendarController } from './health-calendar.controller';
 import { HealthCalendarUnitResolver } from './health-calendar-unit.util';
 import { HealthPatientSearchService } from './health-patient-search.service';
@@ -32,8 +34,9 @@ import { ProfessionalCalendarConnection } from './professional-calendar-connecti
     ]),
     forwardRef(() => PartnerModule),
     forwardRef(() => PartnerAuthModule),
-    HealthPartnerModule,
+    forwardRef(() => HealthPartnerModule),
     forwardRef(() => UsersModule),
+    forwardRef(() => MemberAuthModule),
   ],
   controllers: [HealthCalendarController, GoogleCalendarWebhookController],
   providers: [
@@ -46,6 +49,7 @@ import { ProfessionalCalendarConnection } from './professional-calendar-connecti
     HealthAppointmentService,
     HealthCalendarUnitResolver,
     HealthPatientSearchService,
+    HealthCatalogBookingService,
   ],
   exports: [
     GoogleCalendarSyncService,
@@ -53,6 +57,7 @@ import { ProfessionalCalendarConnection } from './professional-calendar-connecti
     IcalSubscriptionService,
     HealthAvailabilityService,
     HealthAppointmentService,
+    HealthCatalogBookingService,
   ],
 })
 export class HealthCalendarModule {}

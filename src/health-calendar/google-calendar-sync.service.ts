@@ -37,6 +37,10 @@ import {
   type GoogleCalendarEvent,
 } from './google-calendar-api.client';
 import { intervalsOverlap, parseIsoToMs } from './calendar-interval.util';
+import {
+  isMovlyPublishedAvailabilityBlock,
+  isMovlyPublishedAvailabilityGoogleEvent,
+} from './external-calendar-block.util';
 import { HealthCalendarUnitResolver } from './health-calendar-unit.util';
 import {
   GOOGLE_SLOT_PUSH_MAX_WRITES_PER_RUN,
@@ -268,6 +272,13 @@ export class GoogleCalendarSyncService {
             continue;
           }
 
+          if (isMovlyOwnedGoogleEvent(ev) || isMovlyPublishedAvailabilityGoogleEvent(ev)) {
+            if (ev.id) {
+              await this.blocks.delete({ connectionId: conn.id, externalEventId: ev.id });
+            }
+            continue;
+          }
+
           if (!ev.id) continue;
           await this.upsertGoogleExternalBlock(conn, calendarId, ev, interval);
         }
@@ -289,7 +300,16 @@ export class GoogleCalendarSyncService {
             rangeMax,
           );
           for (const ev of rangeEvents) {
-            if (ev.status === 'cancelled' || isMovlyOwnedGoogleEvent(ev)) continue;
+            if (
+              ev.status === 'cancelled' ||
+              isMovlyOwnedGoogleEvent(ev) ||
+              isMovlyPublishedAvailabilityGoogleEvent(ev)
+            ) {
+              if (ev.id) {
+                await this.blocks.delete({ connectionId: conn.id, externalEventId: ev.id });
+              }
+              continue;
+            }
             const interval = googleEventInterval(ev);
             if (!interval || !ev.id) continue;
             await this.upsertGoogleExternalBlock(conn, calendarId, ev, interval);
@@ -478,6 +498,15 @@ export class GoogleCalendarSyncService {
     const title = googleEventTitle(ev);
     const description = plainGoogleEventText(ev.description ?? undefined);
     const location = ev.location?.trim() || null;
+    if (
+      isMovlyOwnedGoogleEvent(ev) ||
+      isMovlyPublishedAvailabilityBlock({ title, description })
+    ) {
+      if (ev.id) {
+        await this.blocks.delete({ connectionId: conn.id, externalEventId: ev.id });
+      }
+      return;
+    }
     let block = await this.blocks.findOne({
       where: { connectionId: conn.id, externalEventId: ev.id! },
     });

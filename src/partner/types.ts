@@ -1,9 +1,14 @@
 import { aggregatePayouts, type UnitScope } from './aggregatePayout';
 import { recentCheckInsForPortal } from './checkInLog';
 import type { PendingCheckInRequest } from './pendingCheckIn';
-import { clampPlatformFeePercent } from './platformFeePolicy';
+import { networkMovlyVertical } from './movly-vertical';
+import {
+  clampPlatformFeePercent,
+  domainConnectFeePercent,
+  domainDailyFeePercent,
+  domainHealthFeePercent,
+} from './platformFeePolicy';
 import { createEmptyStore } from './store-normalize';
-import { getDomain } from './store';
 import type { DayOfWeek, UnitWeeklySchedule } from './weeklySchedule';
 import { sanitizeUnitPhotosForApi } from './photoUrls';
 import type { AdminManualAssociateSource, AssociateImportSource } from './associate-meta';
@@ -278,15 +283,91 @@ export type MonthlyPayout = {
     checkIns: number;
     repasseAmount: number;
   }[];
-  recentDailySales: {
-    id: string;
-    date: string;
-    studentName: string;
-    gross: number;
-    feePercent: number;
-    net: number;
-    unitId?: string;
-  }[];
+  recentDailySales: DailyPassSaleRecord[];
+};
+
+/** Linha de venda de diária / consulta avulsa no extrato do parceiro. */
+export type DailyPassSaleRecord = {
+  id: string;
+  date: string;
+  studentName: string;
+  gross: number;
+  feePercent: number;
+  net: number;
+  unitId?: string;
+  /** Consulta saúde (pagamento one-time): início do atendimento (ISO). */
+  appointmentStartAt?: string;
+  appointmentEndAt?: string;
+  professionalName?: string;
+  specialty?: string;
+  /** Checkout avulso (connect-one-time) que pagou esta venda. */
+  connectOneTimePaymentId?: string;
+  /** Estado da compensação no Asaas (espelho de `payoutReleases`). */
+  settlementStatus?: PayoutReleaseStatus;
+  /** Previsão de crédito do Asaas (YYYY-MM-DD). */
+  estimatedCreditDate?: string;
+  /** Data em que o valor ficou disponível para saque (YYYY-MM-DD). */
+  availableAt?: string;
+};
+
+export type PayoutReleaseKind = 'health_consultation' | 'daily_pass';
+
+/**
+ * - pending_payment: cobrança ainda não confirmada / sem retorno do Asaas
+ * - pending_credit: pago (CONFIRMED), aguardando compensação na conta Asaas
+ * - available: compensado (RECEIVED) — entra no saldo de saque
+ * - reversed: estornado / chargeback / excluído
+ * - unlinked: venda sem cobrança Asaas vinculada (legado) — não libera saque
+ */
+export type PayoutReleaseStatus =
+  | 'pending_payment'
+  | 'pending_credit'
+  | 'available'
+  | 'reversed'
+  | 'unlinked';
+
+/** Valor líquido de uma venda a liberar para saque do recebedor (unidade). */
+export type PayoutReleaseEntry = {
+  /** Mesmo id da venda no extrato (`DailyPassSaleRecord.id`). */
+  id: string;
+  unitId: string;
+  kind: PayoutReleaseKind;
+  saleDate: string;
+  holderName: string;
+  gross: number;
+  feePercent: number;
+  net: number;
+  connectOneTimePaymentId?: string;
+  asaasPaymentId?: string;
+  asaasStatus?: string;
+  confirmedDate?: string;
+  paymentDate?: string;
+  estimatedCreditDate?: string;
+  creditDate?: string;
+  status: PayoutReleaseStatus;
+  availableAt?: string;
+  reversedAt?: string;
+  /** Já descontada do total do mês em aberto após estorno. */
+  removedFromPayoutTotals?: boolean;
+  lastAsaasSyncAt?: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Solicitação de saque (Pix) feita pelo parceiro no portal. */
+export type WithdrawalRequestRecord = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  /** Valor líquido solicitado (já descontada a taxa da plataforma). */
+  amount: number;
+  allocations: { unitId: string; amount: number }[];
+  payoutMethodId: string;
+  payoutMethodLabel?: string;
+  note?: string;
+  status: 'registered' | 'processing' | 'paid' | 'cancelled';
+  requestedByUserId?: string | null;
+  paidAt?: string;
 };
 
 export type NetworkSocialContacts = {
@@ -388,6 +469,28 @@ export type ApiStore = {
   associateRepasseSnapshots?: AssociateRepasseDailySnapshot[];
   /** Repasse vigente após regras de permanência (90d para melhorar, 30d para reduzir). */
   associateRepasseEffective?: AssociateRepasseEffectiveState | null;
+  /** Pagamentos avulsos (consulta/diária) até gateway — sobrevive restart da API. */
+  connectOneTimeCheckouts?: Record<string, ConnectOneTimeCheckoutRecord>;
+  /** Liberação de saldo por venda paga (compensação Asaas → saque). */
+  payoutReleases?: PayoutReleaseEntry[];
+  /** Saques solicitados pelos parceiros. */
+  withdrawalRequests?: WithdrawalRequestRecord[];
+};
+
+export type ConnectOneTimeCheckoutRecord = {
+  userId: string;
+  amount: number;
+  method: 'pix' | 'credit_card' | 'apple_pay';
+  status: 'pix_pending' | 'paid' | 'consumed' | 'refunded';
+  createdAt: number;
+  pixSessionId?: string;
+  asaasPaymentId?: string;
+  /** Último status Asaas conhecido e datas de compensação (YYYY-MM-DD). */
+  asaasStatus?: string;
+  confirmedDate?: string;
+  paymentDate?: string;
+  estimatedCreditDate?: string;
+  creditDate?: string;
 };
 
 /** Plano mensal contratado em uma unidade parceira (tier alinhado ao plano Movly do titular). */
@@ -487,6 +590,8 @@ export type PortalPayload = {
   networkName: string;
   defaultConnectFeePercent: number;
   defaultDailyFeePercent: number;
+  /** Padrão global Saúde (Configurações · healthFeePercent). */
+  defaultHealthFeePercent: number;
   networkConnectFeePercentOverride: number | null;
   networkDailyFeePercentOverride: number | null;
   activeUnitId: string;
@@ -503,19 +608,19 @@ export function portalFeeFieldsFromStore(store: ApiStore): Pick<
   PortalPayload,
   | 'defaultConnectFeePercent'
   | 'defaultDailyFeePercent'
+  | 'defaultHealthFeePercent'
   | 'networkConnectFeePercentOverride'
   | 'networkDailyFeePercentOverride'
 > {
-  const domain = getDomain() as { connectFeePercent?: number; dailyFeePercent?: number };
-  const connect = clampPlatformFeePercent(domain.connectFeePercent ?? 20);
-  const daily =
-    domain.dailyFeePercent != null && Number.isFinite(domain.dailyFeePercent)
-      ? clampPlatformFeePercent(domain.dailyFeePercent)
-      : connect;
   const net = store.networks.find((n) => n.id === store.networkId);
+  const healthNetwork = networkMovlyVertical(net) === 'health';
+  const connect = healthNetwork ? domainHealthFeePercent() : domainConnectFeePercent();
+  const daily = healthNetwork ? domainHealthFeePercent() : domainDailyFeePercent();
+  const health = domainHealthFeePercent();
   return {
     defaultConnectFeePercent: connect,
     defaultDailyFeePercent: daily,
+    defaultHealthFeePercent: health,
     networkConnectFeePercentOverride:
       net?.connectFeePercentOverride != null && Number.isFinite(net.connectFeePercentOverride)
         ? clampPlatformFeePercent(net.connectFeePercentOverride)

@@ -207,6 +207,11 @@ export class AsaasClient {
     return this.get<AsaasPayment>(`/payments/${encodeURIComponent(paymentId)}`);
   }
 
+  async listPayments(query: Record<string, string>): Promise<AsaasPayment[]> {
+    const list = await this.get<AsaasListResponse<AsaasPayment>>('/payments', query);
+    return list.data ?? [];
+  }
+
   /** `null` quando o id não existe no ambiente Asaas atual (ex.: cobrança de produção com API sandbox). */
   async getPaymentIfExists(paymentId: string): Promise<AsaasPayment | null> {
     try {
@@ -284,6 +289,25 @@ export class AsaasClient {
     const id = paymentId?.trim();
     if (!id) return;
     await this.request<void>('DELETE', `${this.baseUrl}/payments/${encodeURIComponent(id)}`);
+  }
+
+  /** Estorno total (PIX ou cartão) no Asaas. */
+  async refundPayment(
+    paymentId: string,
+    input?: { value?: number; description?: string },
+  ): Promise<void> {
+    const id = paymentId?.trim();
+    if (!id) {
+      throw new Error('paymentId obrigatório para estorno.');
+    }
+    const body: Record<string, unknown> = {};
+    if (input?.value != null && Number.isFinite(input.value) && input.value > 0) {
+      body.value = Math.round(input.value * 100) / 100;
+    }
+    if (input?.description?.trim()) {
+      body.description = input.description.trim();
+    }
+    await this.post(`/payments/${encodeURIComponent(id)}/refund`, body);
   }
 
   private async get<T>(path: string, query?: Record<string, string>): Promise<T> {

@@ -36,3 +36,17 @@ export function timeHmInBrazil(ms: number): string {
   const m = d.getUTCMinutes().toString().padStart(2, '0');
   return `${h}:${m}`;
 }
+
+/** Normaliza horário da grade para HH:mm (aceita HH:mm:ss). */
+export function normalizeScheduleTimeHm(raw: string): string {
+  const t = raw.trim();
+  const m = /^(\d{1,2}):(\d{2})/.exec(t);
+  if (!m) return t;
+  return `${m[1]!.padStart(2, '0')}:${m[2]!}`;
+}
+
+/** Converte data + HH:mm (grade saúde) para ISO UTC. */
+export function brazilSlotToIso(date: string, time: string): string {
+  const hm = normalizeScheduleTimeHm(time);
+  return new Date(`${date}T${hm}:00-03:00`).toISOString();
+}

@@ -14,6 +14,8 @@ import {
   HealthPartnerPortalController,
   HealthPartnerPublicController,
 } from './health-partner.controller';
+import { MemberAuthModule } from '../member-auth/member-auth.module';
+import { HealthCalendarModule } from '../health-calendar/health-calendar.module';
 import { HealthPartnerService } from './health-partner.service';
 
 @Module({
@@ -28,6 +30,8 @@ import { HealthPartnerService } from './health-partner.service';
     forwardRef(() => PartnerModule),
     PlatformUsersModule,
     forwardRef(() => UsersModule),
+    forwardRef(() => HealthCalendarModule),
+    forwardRef(() => MemberAuthModule),
   ],
   controllers: [
     HealthPartnerPublicController,

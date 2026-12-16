@@ -1,7 +1,8 @@
 import { normalizeHolderKey } from './checkIn';
 import { recomputeConnectPayouts } from './connectPayout';
-import { updateStore } from './store';
+import { loadStore, updateStore } from './store';
 import type { ApiStore } from './types';
+import { normalizeCpf } from '../users/person.utils';
 
 export function purgeHolderFromStoreDraft(store: ApiStore, holderKey: string): boolean {
   if (!holderKey) return false;
@@ -55,6 +56,40 @@ export function purgeHolderFromPartnerStore(holderName: string): boolean {
   let changed = false;
   updateStore((store) => {
     changed = purgeHolderFromStoreDraft(store, holderKey);
+  });
+  return changed;
+}
+
+/** Remove rastros Movly app (connect, check-ins, diárias) para todas as chaves do titular. */
+export function purgeConnectDataForUserIdentity(input: {
+  name?: string | null;
+  email?: string | null;
+  cpf?: string | null;
+}): boolean {
+  const keys = new Set<string>();
+  const nameKey = normalizeHolderKey(input.name?.trim() ?? '');
+  if (nameKey) keys.add(nameKey);
+
+  const email = input.email?.trim().toLowerCase() ?? '';
+  const cpf = input.cpf ? normalizeCpf(input.cpf) : '';
+
+  const store = loadStore();
+  for (const member of store.connectMembers ?? []) {
+    if (email && member.holderEmail?.trim().toLowerCase() === email) {
+      keys.add(member.holderKey);
+    }
+    if (cpf && member.holderCpf && normalizeCpf(member.holderCpf) === cpf) {
+      keys.add(member.holderKey);
+    }
+  }
+
+  if (!keys.size) return false;
+
+  let changed = false;
+  updateStore((draft) => {
+    for (const key of keys) {
+      if (purgeHolderFromStoreDraft(draft, key)) changed = true;
+    }
   });
   return changed;
 }

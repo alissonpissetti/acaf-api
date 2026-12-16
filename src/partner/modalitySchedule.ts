@@ -47,13 +47,13 @@ export function isValidDate(value: string): boolean {
 }
 
 function dayKeyFromDate(date: string): DayOfWeek {
-  const d = new Date(`${date}T12:00:00`);
-  return JS_DAY_TO_KEY[d.getDay()];
+  const d = new Date(`${date}T12:00:00-03:00`);
+  return JS_DAY_TO_KEY[d.getUTCDay()];
 }
 
 function addDays(date: string, days: number): string {
-  const d = new Date(`${date}T12:00:00`);
-  d.setDate(d.getDate() + days);
+  const d = new Date(`${date}T12:00:00-03:00`);
+  d.setUTCDate(d.getUTCDate() + days);
   return d.toISOString().slice(0, 10);
 }
 
@@ -197,6 +197,38 @@ function isCancelled(
       (o) => o.kind === 'cancel' && o.date === date && o.slotTemplateId === templateId,
     ) ?? false
   );
+}
+
+/** Slots da grade semanal cancelados neste dia (faixa «livre» no portal). */
+export function cancelledTemplateSlotsForDate(unit: GymUnit, date: string): ModalityOccurrence[] {
+  if (!isValidDate(date)) return [];
+  const dayKey = dayKeyFromDate(date);
+  const out: ModalityOccurrence[] = [];
+  const templates = (unit.modalitySlotTemplates ?? []).filter((t) => t.active);
+  for (const template of templates) {
+    if (template.dayOfWeek !== dayKey) continue;
+    if (!isCancelled(unit, date, template.id)) continue;
+    const patch = findPatchOverride(unit, date, template.id);
+    const startTime = patch?.startTime ?? template.startTime;
+    const endTime = patch?.endTime ?? template.endTime;
+    out.push({
+      occurrenceKey: buildOccurrenceKey({
+        occurrenceDate: date,
+        startTime,
+        endTime,
+        modality: template.modality,
+        slotTemplateId: template.id,
+      }),
+      occurrenceDate: date,
+      slotTemplateId: template.id,
+      modality: template.modality,
+      instructorName: patch?.instructorName ?? template.instructorName,
+      startTime,
+      endTime,
+      capacity: patch?.capacity ?? template.capacity,
+    });
+  }
+  return out;
 }
 
 export function expandOccurrences(

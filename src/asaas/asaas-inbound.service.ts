@@ -6,7 +6,11 @@ import {
   findConnectMemberByAsaasSubscriptionId,
 } from '../partner/connectMember';
 import { getDomain } from '../partner/store';
-import { loadStore } from '../partner/store';
+import { loadStore, updateStoreIf } from '../partner/store';
+import {
+  applyAsaasPaymentToReleases,
+  connectOneTimePaymentIdFromExternalReference,
+} from '../partner/payoutReleases';
 import type { ConnectPlanId } from '../partner/types';
 import { AsaasClient } from './asaas.client';
 import {
@@ -61,6 +65,18 @@ export class AsaasInboundService {
 
   async handleWebhook(body: AsaasWebhookBody): Promise<{ ok: true; synced?: boolean }> {
     const event = (body.event ?? '').trim().toUpperCase();
+
+    // Consulta / diária paga no app (checkout avulso): atualiza a compensação e libera saque.
+    if (event.startsWith('PAYMENT_') && body.payment?.id) {
+      const connectPaymentId = connectOneTimePaymentIdFromExternalReference(
+        body.payment.externalReference,
+      );
+      if (connectPaymentId) {
+        await this.syncOneTimePaymentRelease(body.payment);
+        return { ok: true, synced: true };
+      }
+    }
+
     if (!PAYMENT_EVENTS.has(event)) {
       return { ok: true };
     }
@@ -82,6 +98,24 @@ export class AsaasInboundService {
 
     const synced = await this.syncPaymentToReceivable(payment, event);
     return { ok: true, synced };
+  }
+
+  /**
+   * Webhook de cobrança avulsa (connect-one-time:*): recarrega no Asaas para ter
+   * creditDate / estimatedCreditDate atualizados e aplica a regra de liberação de saque.
+   */
+  private async syncOneTimePaymentRelease(payment: AsaasPayment): Promise<void> {
+    let fresh: AsaasPayment = payment;
+    if (this.asaas.isConfigured()) {
+      try {
+        fresh = { ...payment, ...(await this.asaas.getPayment(payment.id)) };
+      } catch (error) {
+        this.log.warn(
+          `Webhook Asaas (avulso): usando payload do evento para ${payment.id}: ${error instanceof Error ? error.message : error}`,
+        );
+      }
+    }
+    updateStoreIf((s) => applyAsaasPaymentToReleases(s, fresh, new Date()));
   }
 
   async syncPaymentToReceivable(payment: AsaasPayment, webhookEvent?: string): Promise<boolean> {

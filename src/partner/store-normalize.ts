@@ -69,6 +69,9 @@ export function createEmptyStore(): ApiStore {
     primaryGymChanges: [],
     associateRepasseSnapshots: [],
     associateRepasseEffective: undefined,
+    connectOneTimeCheckouts: {},
+    payoutReleases: [],
+    withdrawalRequests: [],
   };
 }
 
@@ -144,6 +147,15 @@ export function normalizeStoreSnapshot(store: ApiStore): ApiStore {
   }
   if (!Array.isArray(store.associateRepasseSnapshots)) {
     store.associateRepasseSnapshots = [];
+  }
+  if (!store.connectOneTimeCheckouts || typeof store.connectOneTimeCheckouts !== 'object') {
+    store.connectOneTimeCheckouts = {};
+  }
+  if (!Array.isArray(store.payoutReleases)) {
+    store.payoutReleases = [];
+  }
+  if (!Array.isArray(store.withdrawalRequests)) {
+    store.withdrawalRequests = [];
   }
 
   backfillStudentCompanies(store);

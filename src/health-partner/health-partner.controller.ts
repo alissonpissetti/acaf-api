@@ -13,10 +13,13 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { MemberJwtAuthGuard } from '../member-auth/member-jwt-auth.guard';
 import { PartnerJwtAuthGuard } from '../partner-auth/partner-jwt-auth.guard';
+import { HealthCatalogBookingService } from '../health-calendar/health-catalog-booking.service';
 import { HealthPartnerService } from './health-partner.service';
 
 type AuthedRequest = Request & { user: { userId: string } };
+type MemberRequest = Request & { user: { userId: string } };
 type PartnerRequest = Request & {
   user: { platformUserId: string; userId: string; unitIds: string[] };
 };
@@ -24,7 +27,10 @@ type PartnerRequest = Request & {
 @ApiTags('Saúde · Profissionais')
 @Controller()
 export class HealthPartnerPublicController {
-  constructor(private readonly health: HealthPartnerService) {}
+  constructor(
+    private readonly health: HealthPartnerService,
+    private readonly catalogBooking: HealthCatalogBookingService,
+  ) {}
 
   @Get('catalog/health/professionals')
   catalogProfessionals(@Query('city') city?: string, @Query('q') q?: string) {
@@ -34,6 +40,54 @@ export class HealthPartnerPublicController {
   @Get('catalog/health/professionals/:professionalId')
   catalogProfessional(@Param('professionalId') professionalId: string) {
     return this.health.catalogDetail(professionalId);
+  }
+
+  @Get('catalog/health/professionals/:professionalId/units/:unitId/availability')
+  catalogProfessionalAvailability(
+    @Param('professionalId') professionalId: string,
+    @Param('unitId') unitId: string,
+    @Query('from') from: string,
+    @Query('to') to: string,
+    @Query('specialty') specialty?: string,
+  ) {
+    const fromDate = from?.trim();
+    const toDate = to?.trim();
+    if (!fromDate || !toDate) {
+      return { slots: [] };
+    }
+    return this.catalogBooking
+      .listPublicFreeSlots(professionalId, unitId, fromDate, toDate, specialty)
+      .then((slots) => ({ slots }));
+  }
+
+  @Post('catalog/health/professionals/:professionalId/units/:unitId/appointments')
+  @UseGuards(MemberJwtAuthGuard)
+  @ApiBearerAuth('member-jwt')
+  catalogBookAppointment(
+    @Req() req: MemberRequest,
+    @Param('professionalId') professionalId: string,
+    @Param('unitId') unitId: string,
+    @Body()
+    body: {
+      occurrenceDate: string;
+      startTime: string;
+      endTime: string;
+      specialty?: string;
+      notes?: string;
+      oneTimePaymentId?: string;
+    },
+  ) {
+    return this.catalogBooking.bookForMember(req.user.userId, professionalId, unitId, body);
+  }
+
+  @Post('catalog/health/appointments/:appointmentId/cancel')
+  @UseGuards(MemberJwtAuthGuard)
+  @ApiBearerAuth('member-jwt')
+  catalogCancelPatientAppointment(
+    @Req() req: MemberRequest,
+    @Param('appointmentId') appointmentId: string,
+  ) {
+    return this.catalogBooking.cancelForMember(req.user.userId, appointmentId);
   }
 }
 

@@ -29,7 +29,7 @@ export class HealthCalendarUnitResolver {
   /** Profissionais ativos vinculados à unidade (todos). */
   async resolveProfessionalUserIdsForUnit(unitId: string): Promise<string[]> {
     const links = await this.links.find({
-      where: { unitId, status: 'active' },
+      where: { unitId, visibleInApp: true },
       order: { createdAt: 'ASC' },
     });
     const ids: string[] = [];

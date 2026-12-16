@@ -10,6 +10,7 @@ import { QueryFailedError, Repository } from 'typeorm';
 import { MailService } from '../mail/mail.service';
 import { normalizeHolderKey } from '../partner/checkIn';
 import { findConnectMemberForPlatformUser } from '../partner/connectMember';
+import { purgeConnectDataForUserIdentity } from '../partner/purgeHolderFromStore';
 import { getDomain, loadStore } from '../partner/store';
 import type { ConnectPlanId } from '../partner/types';
 import {
@@ -1152,6 +1153,36 @@ export class CorporateEmployeesService {
     const row = await this.getEmployeeOrThrow(companyId, employeeId);
     await this.invites.delete({ employeeId: row.id });
     await this.employees.remove(row);
+  }
+
+  /**
+   * Admin: desvincula da empresa e limpa dados de uso no partner store (connect, check-ins, diárias).
+   * Não apaga o usuário em acaf_users — só encerra o vínculo corporativo e a “conta” de uso no app.
+   */
+  async forceRemoveEmployeeFromCompany(
+    companyId: string,
+    employeeId: string,
+  ): Promise<{ ok: true; purgedConnectData: boolean }> {
+    const row = await this.employees.findOne({
+      where: { id: employeeId, companyId },
+      relations: ['user'],
+    });
+    if (!row) {
+      throw new NotFoundException('Colaborador não encontrado nesta empresa.');
+    }
+
+    const user = row.user;
+    let purgedConnectData = false;
+    if (user) {
+      purgedConnectData = purgeConnectDataForUserIdentity({
+        name: user.name,
+        email: user.email,
+        cpf: user.cpf,
+      });
+    }
+
+    await this.removeEmployee(companyId, employeeId);
+    return { ok: true, purgedConnectData };
   }
 
   /**

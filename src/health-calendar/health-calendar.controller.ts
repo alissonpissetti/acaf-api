@@ -291,6 +291,6 @@ export class HealthCalendarController {
     const store = loadStore();
     const healthNet = store.networks.find((n) => networkMovlyVertical(n) === 'health');
     if (healthNet) return partnerPortalBaseUrl(this.config, healthNet).replace(/\/$/, '');
-    return 'http://localhost:5177';
+    return 'http://localhost:5217';
   }
 }

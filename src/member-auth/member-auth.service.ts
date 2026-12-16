@@ -165,7 +165,8 @@ export class MemberAuthService {
   }
 
   /**
-   * App Movly (associado): papel Cliente (member) ou titular com cadastro connect no store.
+   * App Movly (associado): mesma conta da plataforma pode acumular papéis (parceiro, corporate, cliente…).
+   * Se ainda não tiver `member`, o papel Cliente é mesclado ao autenticar ou recuperar senha.
    */
   private async resolveUserForMemberApp(
     login: string,
@@ -178,38 +179,20 @@ export class MemberAuthService {
       return { user };
     }
 
-    const store = loadStore();
-    const emailKey = user.email.trim().toLowerCase();
-    const hasConnectProfile =
-      Boolean(findConnectMemberByUserId(store, user.id)) ||
-      (store.connectMembers ?? []).some(
-        (m) => m.holderEmail?.trim().toLowerCase() === emailKey,
-      );
-
-    if (hasConnectProfile) {
-      await this.users.ensureMemberUser({
-        name: user.name,
-        email: user.email,
-        cpf: user.cpf ?? undefined,
-      });
-      const refreshed = await this.users.findById(user.id);
-      if (refreshed?.active && userHasRole(refreshed, UserRole.MEMBER)) {
-        return { user: refreshed };
-      }
-    }
-
-    if (userHasRole(user, UserRole.PARTNER) && !userHasRole(user, UserRole.MEMBER)) {
-      return {
-        user: null,
-        ineligibleHint:
-          'Esta conta é de parceiro (portal da academia). Para o app Movly, peça no admin para incluir o papel Cliente neste usuário — ou crie uma conta de associado.',
-      };
+    await this.users.ensureMemberUser({
+      name: user.name,
+      email: user.email,
+      cpf: user.cpf ?? undefined,
+    });
+    const refreshed = await this.users.findById(user.id);
+    if (refreshed?.active && userHasRole(refreshed, UserRole.MEMBER)) {
+      return { user: refreshed };
     }
 
     return {
       user: null,
       ineligibleHint:
-        'Conta sem perfil de associado no app. Confira o e-mail ou conclua o cadastro Movly.',
+        'Não foi possível habilitar o acesso ao app para esta conta. Tente novamente ou fale com o suporte.',
     };
   }
 

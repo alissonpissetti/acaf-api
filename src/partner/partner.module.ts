@@ -20,12 +20,17 @@ import { PartnerStore } from './partner-store.entity';
 import { UnitScheduleService } from './unit-schedule.service';
 import { UnitCoordinatesService } from './unit-coordinates.service';
 import { AcafAssociatesImportService } from './acaf-associates-import.service';
+import { ConnectOneTimeCheckoutService } from './connect-one-time-checkout.service';
 import { PartnerStorePersistenceService } from './partner-store-persistence.service';
 import { PartnerAuthModule } from '../partner-auth/partner-auth.module';
 import { MemberAuthModule } from '../member-auth/member-auth.module';
 import { SystemSettingsModule } from '../system-settings/system-settings.module';
 import { EvolutionInstance } from '../evolution/evolution-instance.entity';
 import { CompanyInvoice } from '../corporate/company-invoice.entity';
+import { CompanyPaymentMethod } from '../corporate/company-payment-method.entity';
+import { CompanyBenefitSchedule } from '../corporate/company-benefit-schedule.entity';
+import { CorporateManagerOnboardingInvite } from '../corporate-auth/corporate-manager-onboarding-invite.entity';
+import { CorporateManagerOnboardingCnpjChallenge } from '../corporate-auth/corporate-manager-onboarding-cnpj-challenge.entity';
 import { CorporateTermsAcceptance } from '../partner-legal/corporate-terms-acceptance.entity';
 import { AssociationsModule } from '../associations/associations.module';
 import { AssociateStoreMigrationService } from '../associations/associate-store-migration.service';
@@ -33,7 +38,10 @@ import { AsaasModule } from '../asaas/asaas.module';
 import { FinanceModule } from '../finance/finance.module';
 import { ClinicProfessionalLink } from '../health-partner/clinic-professional-link.entity';
 import { HealthProfessional } from '../health-partner/health-professional.entity';
+import { HealthAppointment } from '../health-calendar/health-appointment.entity';
 import { HealthCalendarModule } from '../health-calendar/health-calendar.module';
+import { HealthConsultationSaleBackfillService } from './health-consultation-sale-backfill.service';
+import { PayoutReleaseService } from './payout-release.service';
 
 @Module({
   imports: [
@@ -52,9 +60,14 @@ import { HealthCalendarModule } from '../health-calendar/health-calendar.module'
       Supplier,
       EvolutionInstance,
       CompanyInvoice,
+      CompanyPaymentMethod,
+      CompanyBenefitSchedule,
+      CorporateManagerOnboardingInvite,
+      CorporateManagerOnboardingCnpjChallenge,
       CorporateTermsAcceptance,
       HealthProfessional,
       ClinicProfessionalLink,
+      HealthAppointment,
     ]),
     AddressesModule,
     StorageModule,
@@ -74,12 +87,18 @@ import { HealthCalendarModule } from '../health-calendar/health-calendar.module'
     UnitCoordinatesService,
     AcafAssociatesImportService,
     AssociateStoreMigrationService,
+    ConnectOneTimeCheckoutService,
+    HealthConsultationSaleBackfillService,
+    PayoutReleaseService,
   ],
   exports: [
     UnitScheduleService,
     PartnerStorePersistenceService,
     AdminService,
     UnitCoordinatesService,
+    ConnectOneTimeCheckoutService,
+    HealthConsultationSaleBackfillService,
+    PayoutReleaseService,
   ],
 })
 export class PartnerModule {}

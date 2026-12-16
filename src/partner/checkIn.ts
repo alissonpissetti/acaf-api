@@ -219,7 +219,7 @@ export function validateCheckInCode(
 
   const now = new Date();
 
-  if (code.startsWith('PASS-') || code.startsWith('ACAF-')) {
+  if (code.startsWith('PASS-') || code.startsWith('ACAF-') || code.startsWith('CONS-')) {
     const issued = store.issuedCodes.find((c) => c.code.toUpperCase() === code);
     if (issued) {
       if (issued.unitId !== unitId) {
@@ -244,11 +244,14 @@ export function validateCheckInCode(
         issued.allowedModalities?.length && issued.allowedModalities.length <= 3
           ? ` · ${issued.allowedModalities.join(', ')}`
           : '';
+      const isConsultation = code.startsWith('CONS-');
       return {
         ok: true,
         type: 'daily_pass',
         holderName: issued.holderName,
-        message: `Diária válida · ${issued.holderName}${modalityNote}`,
+        message: isConsultation
+          ? `Consulta válida · ${issued.holderName}${modalityNote}`
+          : `Diária válida · ${issued.holderName}${modalityNote}`,
       };
     }
 

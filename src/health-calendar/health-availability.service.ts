@@ -2,9 +2,24 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, LessThan, MoreThan, Repository } from 'typeorm';
 import { loadStore } from '../partner/store';
-import { expandOccurrences, type ModalityOccurrence } from '../partner/modalitySchedule';
+import {
+  cancelledTemplateSlotsForDate,
+  expandOccurrences,
+  type ModalityOccurrence,
+} from '../partner/modalitySchedule';
 import { UnitScheduleService } from '../partner/unit-schedule.service';
-import { intervalsOverlap, parseIsoToMs, type TimeInterval } from './calendar-interval.util';
+import {
+  dateKeyInBrazil,
+  intervalsOverlap,
+  mergeIntervals,
+  parseIsoToMs,
+  timeHmInBrazil,
+  type TimeInterval,
+} from './calendar-interval.util';
+import {
+  isMovlyPublishedAvailabilityBlock,
+  modalityFromMovlyAvailabilityBlock,
+} from './external-calendar-block.util';
 import { ExternalCalendarBlock } from './external-calendar-block.entity';
 import { HealthAppointment } from './health-appointment.entity';
 import { HealthCalendarUnitResolver } from './health-calendar-unit.util';
@@ -139,7 +154,10 @@ export class HealthAvailabilityService {
       });
     }
 
+    await this.purgeMirroredMovlyAvailabilityBlocks(external);
+
     for (const b of external) {
+      if (isMovlyPublishedAvailabilityBlock(b)) continue;
       events.push({
         kind: 'external_busy',
         id: b.id,
@@ -193,19 +211,37 @@ export class HealthAvailabilityService {
           })
         : [];
 
-    const busy: TimeInterval[] = [
-      ...apptsForBusy.map((a) => ({ startMs: a.startAt.getTime(), endMs: a.endAt.getTime() })),
-      ...external.map((b) => ({ startMs: b.startAt.getTime(), endMs: b.endAt.getTime() })),
-    ];
+    await this.purgeMirroredMovlyAvailabilityBlocks(external);
+
+    const blockingExternal = external.filter((b) => !isMovlyPublishedAvailabilityBlock(b));
+    const movlyAvailabilityExternal = external.filter((b) => isMovlyPublishedAvailabilityBlock(b));
+
+    const apptIntervals = apptsForBusy.map((a) => ({
+      startMs: a.startAt.getTime(),
+      endMs: a.endAt.getTime(),
+    }));
+    const blockingIntervals = blockingExternal.map((b) => ({
+      startMs: b.startAt.getTime(),
+      endMs: b.endAt.getTime(),
+    }));
 
     const free: FreeSlotDto[] = [];
+    const seenKeys = new Set<string>();
+
+    const pushFree = (row: FreeSlotDto) => {
+      const key = `${row.occurrenceDate}|${row.startTime}|${row.endTime}`;
+      if (seenKeys.has(key)) return;
+      seenKeys.add(key);
+      free.push(row);
+    };
+
     for (const occ of occurrences) {
       const slot = occurrenceToInterval(occ);
-      const booked = busy.filter((b) => intervalsOverlap(slot, b)).length;
-      if (booked >= occ.capacity) continue;
-      const hasExternalBlock = busy.some((b) => intervalsOverlap(slot, b));
-      if (hasExternalBlock && occ.capacity <= 1) continue;
-      free.push({
+      const bookedAppts = apptIntervals.filter((b) => intervalsOverlap(slot, b)).length;
+      if (bookedAppts >= occ.capacity) continue;
+      const hasBlockingExternal = blockingIntervals.some((b) => intervalsOverlap(slot, b));
+      if (hasBlockingExternal && occ.capacity <= 1) continue;
+      pushFree({
         occurrenceDate: occ.occurrenceDate,
         startTime: occ.startTime,
         endTime: occ.endTime,
@@ -214,6 +250,39 @@ export class HealthAvailabilityService {
         overrideId: occ.overrideId,
       });
     }
+
+    const defaultModality = unit.modalities?.[0]?.trim() || 'Atendimento';
+
+    for (const b of movlyAvailabilityExternal) {
+      const interval = { startMs: b.startAt.getTime(), endMs: b.endAt.getTime() };
+      if (apptIntervals.some((a) => intervalsOverlap(interval, a))) continue;
+      if (blockingIntervals.some((x) => intervalsOverlap(interval, x))) continue;
+      const date = dateKeyInBrazil(b.startAt.getTime());
+      if (date < from || date > to) continue;
+      pushFree({
+        occurrenceDate: date,
+        startTime: timeHmInBrazil(b.startAt.getTime()),
+        endTime: timeHmInBrazil(b.endAt.getTime()),
+        modality: modalityFromMovlyAvailabilityBlock(b) || defaultModality,
+      });
+    }
+
+    for (let cursor = from; cursor <= to; cursor = addDaysYmd(cursor, 1)) {
+      const openRows = this.openWindowSlotsForDay(
+        unit,
+        cursor,
+        occurrences.filter((o) => o.occurrenceDate === cursor),
+        apptIntervals,
+        blockingIntervals,
+        defaultModality,
+      );
+      for (const row of openRows) pushFree(row);
+    }
+
+    free.sort((a, b) =>
+      a.occurrenceDate.localeCompare(b.occurrenceDate) ||
+      a.startTime.localeCompare(b.startTime),
+    );
     return free;
   }
 
@@ -248,11 +317,80 @@ export class HealthAvailabilityService {
       },
     });
     for (const b of blocks) {
+      if (isMovlyPublishedAvailabilityBlock(b)) continue;
       if (intervalsOverlap(interval, { startMs: b.startAt.getTime(), endMs: b.endAt.getTime() })) {
         return true;
       }
     }
     return false;
+  }
+
+  private openWindowSlotsForDay(
+    unit: Awaited<ReturnType<UnitScheduleService['unitWithSchedule']>>,
+    date: string,
+    dayOccurrences: ModalityOccurrence[],
+    apptIntervals: TimeInterval[],
+    blockingIntervals: TimeInterval[],
+    defaultModality: string,
+  ): FreeSlotDto[] {
+    const minOpenMs = 10 * 60 * 1000;
+    const dayStart = parseIsoToMs(`${date}T00:00:00-03:00`);
+    const dayEnd = dayStart + 86400000;
+    let viewStart = parseIsoToMs(`${date}T06:00:00-03:00`);
+    let viewEnd = parseIsoToMs(`${date}T22:00:00-03:00`);
+
+    const cancelled = cancelledTemplateSlotsForDate(unit, date);
+    const occupied: TimeInterval[] = [
+      ...dayOccurrences.map((o) => occurrenceToInterval(o)),
+      ...cancelled.map((o) => occurrenceToInterval(o)),
+      ...apptIntervals.filter((a) => a.startMs < dayEnd && a.endMs > dayStart),
+      ...blockingIntervals.filter((a) => a.startMs < dayEnd && a.endMs > dayStart),
+    ];
+    const merged = mergeIntervals(occupied);
+    for (const block of merged) {
+      viewStart = Math.min(viewStart, block.startMs);
+      viewEnd = Math.max(viewEnd, block.endMs);
+    }
+    viewStart = Math.max(viewStart, dayStart);
+    viewEnd = Math.min(Math.max(viewEnd, viewStart + 60 * 60 * 1000), dayEnd);
+
+    const gaps: TimeInterval[] = [];
+    let cursor = viewStart;
+    for (const block of merged) {
+      if (block.startMs > cursor) {
+        gaps.push({ startMs: cursor, endMs: block.startMs });
+      }
+      cursor = Math.max(cursor, block.endMs);
+    }
+    if (cursor < viewEnd) {
+      gaps.push({ startMs: cursor, endMs: viewEnd });
+    }
+
+    const out: FreeSlotDto[] = [];
+    for (const gap of gaps) {
+      if (gap.endMs - gap.startMs < minOpenMs) continue;
+      const clippedStart = Math.max(gap.startMs, dayStart);
+      const clippedEnd = Math.min(gap.endMs, dayEnd);
+      if (clippedEnd - clippedStart < minOpenMs) continue;
+      out.push({
+        occurrenceDate: date,
+        startTime: timeHmInBrazil(clippedStart),
+        endTime: timeHmInBrazil(clippedEnd),
+        modality: defaultModality,
+      });
+    }
+    return out;
+  }
+
+  /** Remove da tabela blocos que são só o espelho Google da grade (nunca bloqueio real). */
+  private async purgeMirroredMovlyAvailabilityBlocks(
+    blocks: ExternalCalendarBlock[],
+  ): Promise<void> {
+    const junk = blocks.filter((b) => isMovlyPublishedAvailabilityBlock(b));
+    if (!junk.length) return;
+    await this.blocks.remove(junk);
+    const junkIds = new Set(junk.map((b) => b.id));
+    blocks.splice(0, blocks.length, ...blocks.filter((b) => !junkIds.has(b.id)));
   }
 
   private async calendarUserIdsForUnit(unitId: string, viewerUserId?: string): Promise<string[]> {
@@ -350,4 +488,10 @@ function occurrenceToInterval(occ: ModalityOccurrence): TimeInterval {
   const startMs = parseIsoToMs(`${occ.occurrenceDate}T${occ.startTime}:00.000-03:00`);
   const endMs = parseIsoToMs(`${occ.occurrenceDate}T${occ.endTime}:00.000-03:00`);
   return { startMs, endMs };
+}
+
+function addDaysYmd(date: string, days: number): string {
+  const d = new Date(`${date}T12:00:00-03:00`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
 }

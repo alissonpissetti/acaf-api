@@ -17,6 +17,7 @@ export class PartnerStorePersistenceService implements OnModuleInit, StoreBacken
   private readyPromise: Promise<void> | null = null;
   private saving = false;
   private pendingSave: ApiStore | null = null;
+  private persistDone: Promise<void> = Promise.resolve();
 
   constructor(
     @InjectRepository(PartnerStore)
@@ -48,6 +49,12 @@ export class PartnerStorePersistenceService implements OnModuleInit, StoreBacken
     this.schedulePersist(store);
   }
 
+  /** Aguarda gravação pendente do store no MariaDB (checkout avulso / PIX). */
+  async whenPersisted(): Promise<void> {
+    await this.whenReady();
+    await this.persistDone;
+  }
+
   private async bootstrap() {
     const row = await this.repo.findOne({ where: { id: STORE_ID } });
     if (row?.data) {
@@ -63,14 +70,17 @@ export class PartnerStorePersistenceService implements OnModuleInit, StoreBacken
 
   private schedulePersist(store: ApiStore) {
     this.pendingSave = structuredClone(store);
-    void this.flushPersist();
+    this.persistDone = this.persistDone.then(() => this.flushPersist());
   }
 
-  private async flushPersist() {
-    if (this.saving) return;
-    this.saving = true;
-    try {
-      while (this.pendingSave) {
+  private async flushPersist(): Promise<void> {
+    while (this.pendingSave) {
+      if (this.saving) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        continue;
+      }
+      this.saving = true;
+      try {
         const snapshot = this.pendingSave;
         this.pendingSave = null;
         const row = await this.repo.findOne({ where: { id: STORE_ID } });
@@ -80,12 +90,11 @@ export class PartnerStorePersistenceService implements OnModuleInit, StoreBacken
         const merged = normalizeStoreSnapshot(mergeStoreOperationalData(dbStore, snapshot));
         this.store = merged;
         await this.repo.save(this.repo.create({ id: STORE_ID, data: merged }));
+      } catch (err) {
+        this.logger.error('Falha ao persistir store no MariaDB', err);
+      } finally {
+        this.saving = false;
       }
-    } catch (err) {
-      this.logger.error('Falha ao persistir store no MariaDB', err);
-    } finally {
-      this.saving = false;
-      if (this.pendingSave) void this.flushPersist();
     }
   }
 }

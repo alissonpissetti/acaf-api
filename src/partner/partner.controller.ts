@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   Header,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -29,6 +30,8 @@ import { AdminService } from './admin.service';
 import { PartnerService } from './partner.service';
 import { AddressesService } from '../addresses/addresses.service';
 import { unitIdsForPartnerRequest, verticalQueryFromRequest } from './partner-request-units';
+import { parseOptionalCatalogVerticalParam } from './movly-vertical';
+import { HealthAppointmentService } from '../health-calendar/health-appointment.service';
 
 type PartnerRequest = Request & {
   user: { platformUserId: string; unitIds: string[] };
@@ -57,6 +60,7 @@ export class PartnerController {
     private readonly partner: PartnerService,
     private readonly addresses: AddressesService,
     private readonly admin: AdminService,
+    private readonly healthAppointments: HealthAppointmentService,
   ) {}
 
   @Get('health')
@@ -71,7 +75,7 @@ export class PartnerController {
 
   @Get('bootstrap')
   @UseGuards(PartnerJwtAuthGuard)
-  bootstrap(@Req() req: PartnerRequest) {
+  async bootstrap(@Req() req: PartnerRequest) {
     return this.partner.getBootstrap(
       unitIdsForPartnerRequest(req),
       verticalQueryFromRequest(req),
@@ -80,11 +84,48 @@ export class PartnerController {
 
   @Get('portal')
   @UseGuards(PartnerJwtAuthGuard)
-  portal(@Query('scope') scope: string | undefined, @Req() req: PartnerRequest) {
+  async portal(@Query('scope') scope: string | undefined, @Req() req: PartnerRequest) {
     return this.partner.getPortal(
       scope,
       unitIdsForPartnerRequest(req),
       verticalQueryFromRequest(req),
+    );
+  }
+
+  @Get('partner/withdrawals')
+  @UseGuards(PartnerJwtAuthGuard)
+  @ApiOperation({
+    summary:
+      'Saldo de saque: vendas pagas no app já compensadas no Asaas (líquido após taxa) − saques; inclui valores a liberar.',
+  })
+  withdrawalBalance(@Query('scope') scope: string | undefined, @Req() req: PartnerRequest) {
+    return this.partner.getWithdrawalBalance(
+      scope,
+      unitIdsForPartnerRequest(req),
+      verticalQueryFromRequest(req),
+    );
+  }
+
+  @Post('partner/withdrawals')
+  @UseGuards(PartnerJwtAuthGuard)
+  @HttpCode(200)
+  @ApiOperation({ summary: 'Registra solicitação de saque (Pix) limitada ao saldo compensado.' })
+  createWithdrawal(
+    @Body()
+    body: {
+      amount?: number;
+      payoutMethodId?: string;
+      payoutMethodLabel?: string;
+      note?: string;
+      scope?: string;
+    },
+    @Req() req: PartnerRequest,
+  ) {
+    return this.partner.createWithdrawal(
+      body ?? {},
+      unitIdsForPartnerRequest(req),
+      verticalQueryFromRequest(req),
+      req.user?.platformUserId ?? null,
     );
   }
 
@@ -259,6 +300,7 @@ export class PartnerController {
   }
 
   @Post('check-ins/issue')
+  @HttpCode(200)
   issueCheckIn(
     @Body()
     body: {
@@ -271,6 +313,11 @@ export class PartnerController {
       occurrenceDate?: string;
       companyName?: string;
       companySlug?: string;
+      validWindowStart?: string;
+      validWindowEnd?: string;
+      pricePaid?: number;
+      allowedModalities?: string[];
+      oneTimePaymentId?: string;
     },
   ) {
     return this.partner.issueCheckIn(body);
@@ -466,6 +513,97 @@ export class PartnerController {
   async getConnectMemberForSession(@Req() req: MemberRequest) {
     const profile = await this.partner.getConnectMemberForUser(req.user.userId);
     return { profile };
+  }
+
+  @Get('connect/member/me/health-appointments')
+  @UseGuards(MemberJwtAuthGuard)
+  @ApiBearerAuth('member-jwt')
+  @ApiOperation({ summary: 'Consultas de saúde agendadas pelo associado (app)' })
+  listConnectMemberHealthAppointmentsForSession(
+    @Req() req: MemberRequest,
+    @Query('limit') limit?: string,
+  ) {
+    const parsed = limit != null ? Number(limit) : 40;
+    return this.healthAppointments.listForPatientApp(req.user.userId, parsed);
+  }
+
+  @Post('connect/member/checkout/one-time/pix/start')
+  @UseGuards(MemberJwtAuthGuard)
+  @ApiBearerAuth('member-jwt')
+  @ApiOperation({ summary: 'Gera PIX para checkout avulso (consulta / diária)' })
+  startConnectOneTimePix(
+    @Req() req: MemberRequest,
+    @Body() body: { amount: number },
+  ) {
+    const amount = Number(body.amount);
+    return this.partner.startConnectOneTimePix(req.user.userId, amount);
+  }
+
+  @Post('connect/member/checkout/one-time/pix/confirm')
+  @UseGuards(MemberJwtAuthGuard)
+  @ApiBearerAuth('member-jwt')
+  @ApiOperation({ summary: 'Confirma pagamento PIX antes de liberar agendamento' })
+  confirmConnectOneTimePix(
+    @Req() req: MemberRequest,
+    @Body() body: { paymentId: string; amount: number },
+  ) {
+    if (!body.paymentId?.trim()) {
+      throw new BadRequestException('Informe paymentId.');
+    }
+    return this.partner.confirmConnectOneTimePix(
+      req.user.userId,
+      body.paymentId.trim(),
+      Number(body.amount),
+    );
+  }
+
+  @Post('connect/member/checkout/one-time/pix/poll')
+  @UseGuards(MemberJwtAuthGuard)
+  @ApiBearerAuth('member-jwt')
+  @ApiOperation({ summary: 'Verifica se o PIX foi pago (poll automático no app)' })
+  pollConnectOneTimePix(
+    @Req() req: MemberRequest,
+    @Body() body: { paymentId: string; amount: number },
+  ) {
+    if (!body.paymentId?.trim()) {
+      throw new BadRequestException('Informe paymentId.');
+    }
+    return this.partner.pollConnectOneTimePix(
+      req.user.userId,
+      body.paymentId.trim(),
+      Number(body.amount),
+    );
+  }
+
+  @Post('connect/member/checkout/one-time/card')
+  @UseGuards(MemberJwtAuthGuard)
+  @ApiBearerAuth('member-jwt')
+  @ApiOperation({ summary: 'Cobra cartão / Apple Pay no checkout avulso' })
+  chargeConnectOneTimeCard(
+    @Req() req: MemberRequest,
+    @Body()
+    body: {
+      amount: number;
+      cardLastFour?: string;
+      method?: 'credit_card' | 'apple_pay';
+      paymentMethodId?: string;
+      card?: {
+        holderName: string;
+        number: string;
+        expiryMonth: string;
+        expiryYear: string;
+        cvv: string;
+        brand?: string;
+      };
+    },
+  ) {
+    return this.partner.chargeConnectOneTimeCard(req.user.userId, Number(body.amount), {
+      method: body.method === 'apple_pay' ? 'apple_pay' : 'credit_card',
+      cardLastFour: body.cardLastFour?.trim(),
+      paymentMethodId: body.paymentMethodId?.trim(),
+      card: body.card,
+      remoteIp: partnerRequestClientIp(req) ?? undefined,
+    });
   }
 
   @Get('connect/member/me/check-ins')
@@ -795,18 +933,31 @@ export class PartnerController {
   }
 
   @Get('catalog')
-  catalog(@Query('city') city?: string, @Query('q') q?: string) {
-    return this.partner.getCatalog({ city, q });
+  catalog(
+    @Query('city') city?: string,
+    @Query('q') q?: string,
+    @Query('vertical') vertical?: string,
+  ) {
+    return this.partner.getCatalog({
+      city,
+      q,
+      vertical: parseOptionalCatalogVerticalParam(vertical),
+    });
   }
 
   @Get('catalog/cities')
-  catalogCities() {
-    return this.partner.getCatalogCities();
+  catalogCities(@Query('vertical') vertical?: string) {
+    return this.partner.getCatalogCities({
+      vertical: parseOptionalCatalogVerticalParam(vertical),
+    });
   }
 
   @Get('catalog/units/:unitId')
-  catalogUnit(@Param('unitId') unitId: string) {
-    return this.partner.getCatalogUnit(unitId);
+  catalogUnit(@Param('unitId') unitId: string, @Query('vertical') vertical?: string) {
+    return this.partner.getCatalogUnit(
+      unitId,
+      parseOptionalCatalogVerticalParam(vertical),
+    );
   }
 
   @Get('catalog/units/:unitId/hero')

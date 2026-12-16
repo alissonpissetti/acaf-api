@@ -17,13 +17,14 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import type { GymUnit, NetworkSocialContacts } from './types';
 import type { CompanyStatus } from '../corporate/company.entity';
 import type { UnitWeeklySchedule } from './weeklySchedule';
 import { AdminService } from './admin.service';
 import { AcafAssociatesImportService } from './acaf-associates-import.service';
+import { HealthConsultationSaleBackfillService } from './health-consultation-sale-backfill.service';
 import { PartnerOnboardingService } from '../partner-auth/partner-onboarding.service';
 import {
   PARTNER_INVITE_KIND_ONBOARDING,
@@ -41,6 +42,7 @@ export class AdminController {
     private readonly admin: AdminService,
     private readonly acafAssociatesImport: AcafAssociatesImportService,
     private readonly partnerOnboarding: PartnerOnboardingService,
+    private readonly healthConsultationSaleBackfill: HealthConsultationSaleBackfillService,
   ) {}
 
   @Get('overview')
@@ -437,12 +439,33 @@ export class AdminController {
     return this.admin.deleteCompany(id);
   }
 
+  @Post('companies/:id/force-delete')
+  @ApiOperation({
+    summary:
+      'Exclusão forçada: remove faturas pagas/em aberto, contas no financeiro e histórico, depois apaga a empresa',
+  })
+  forceDeleteCompany(@Param('id') id: string) {
+    return this.admin.forceDeleteCompany(id);
+  }
+
   @Delete('companies/:companyId/employees/:employeeId')
   removeCompanyEmployee(
     @Param('companyId') companyId: string,
     @Param('employeeId') employeeId: string,
   ) {
     return this.admin.removeCompanyEmployee(companyId, employeeId);
+  }
+
+  @Post('companies/:companyId/employees/:employeeId/force-remove')
+  @ApiOperation({
+    summary:
+      'Remove colaborador da empresa e limpa uso no app (connect, check-ins, diárias) — operação de força',
+  })
+  forceRemoveCompanyEmployee(
+    @Param('companyId') companyId: string,
+    @Param('employeeId') employeeId: string,
+  ) {
+    return this.admin.forceRemoveCompanyEmployee(companyId, employeeId);
   }
 
   @Patch('companies/:companyId/employees/:employeeId')
@@ -571,5 +594,17 @@ export class AdminController {
   @Delete('modalities/:id')
   deleteModality(@Param('id') id: string) {
     return this.admin.deleteModality(id);
+  }
+
+  @Post('partners/backfill-health-consultation-sales')
+  @ApiOperation({
+    summary: 'Enriquece lançamentos de consulta avulsa no extrato parceiro (horário, profissional, especialidade).',
+  })
+  backfillHealthConsultationSales(
+    @Body() body: { createMissingSales?: boolean },
+  ) {
+    return this.healthConsultationSaleBackfill.run({
+      createMissingSales: body?.createMissingSales ?? true,
+    });
   }
 }

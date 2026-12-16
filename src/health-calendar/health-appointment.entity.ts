@@ -70,6 +70,10 @@ export class HealthAppointment {
   @Column({ name: 'google_calendar_id', type: 'varchar', length: 256, nullable: true })
   googleCalendarId: string | null;
 
+  /** Pagamento avulso Movly (checkout one-time) usado na reserva pelo app. */
+  @Column({ name: 'connect_one_time_payment_id', type: 'varchar', length: 64, nullable: true })
+  connectOneTimePaymentId: string | null;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime' })
   createdAt: Date;
 
