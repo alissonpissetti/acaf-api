@@ -192,6 +192,8 @@ export function registerHealthConsultationSale(
     professionalName: string;
     specialty: string;
     connectOneTimePaymentId: string;
+    /** Reserva nova pelo app: saque só depois do check-in (QR) da consulta. */
+    requireAttendance?: boolean;
   },
 ): void {
   const paymentId = input.connectOneTimePaymentId.trim();
@@ -271,5 +273,6 @@ export function registerHealthConsultationSale(
     unitId: input.unitId,
     kind: 'health_consultation',
     connectOneTimePaymentId: realConnectPaymentId(paymentId),
+    requireAttendance: input.requireAttendance === true,
   });
 }

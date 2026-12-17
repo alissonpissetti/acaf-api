@@ -386,6 +386,8 @@ export class HealthAppointmentService {
       const a1 = row.endAt.getTime();
       const contained = a0 >= startMs && a1 <= endMs && (a0 > startMs || a1 < endMs);
       if (!contained) continue;
+      // Consulta paga pelo paciente nunca é cancelada aqui sem estorno; fica como conflito.
+      if (row.connectOneTimePaymentId?.trim()) continue;
       row.status = 'cancelled';
       await this.appointments.save(row);
       if (row.googleEventId && row.googleCalendarId) {

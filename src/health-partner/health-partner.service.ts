@@ -770,7 +770,7 @@ export class HealthPartnerService {
     if (patch.publicListing !== undefined) pro.publicListing = patch.publicListing;
 
     await this.professionals.save(pro);
-    return this.mapProfessionalPublic(pro);
+    return this.getMyProfile(userId);
   }
 
   async getMyProfile(userId: string) {

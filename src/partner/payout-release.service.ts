@@ -11,6 +11,7 @@ import {
   computeWithdrawalBalance,
   ensurePayoutReleases,
   ensureWithdrawalRequests,
+  markReleaseAttendanceConfirmedForPayment,
   markReleaseReversedForPayment,
   releasesDueForAsaasRefresh,
   type WithdrawalBalance,
@@ -87,6 +88,14 @@ export class PayoutReleaseService {
   markReversed(connectOneTimePaymentId: string): void {
     const updated = updateStoreIf((s) =>
       markReleaseReversedForPayment(s, connectOneTimePaymentId),
+    );
+    if (updated) void this.storePersistence.whenPersisted();
+  }
+
+  /** Check-in da consulta confirmado: a venda pode entrar no saldo quando o Asaas compensar. */
+  markAttendanceConfirmed(connectOneTimePaymentId: string): void {
+    const updated = updateStoreIf((s) =>
+      markReleaseAttendanceConfirmedForPayment(s, connectOneTimePaymentId),
     );
     if (updated) void this.storePersistence.whenPersisted();
   }

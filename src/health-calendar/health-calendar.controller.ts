@@ -27,6 +27,7 @@ import { GoogleCalendarSyncService } from './google-calendar-sync.service';
 import { GoogleCalendarWatchService } from './google-calendar-watch.service';
 import { IcalSubscriptionService } from './ical-subscription.service';
 import { HealthAppointmentService } from './health-appointment.service';
+import { HealthAttendanceService } from './health-attendance.service';
 import { HealthAvailabilityService } from './health-availability.service';
 import { HealthPatientSearchService } from './health-patient-search.service';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -57,6 +58,7 @@ export class HealthCalendarController {
     private readonly availability: HealthAvailabilityService,
     private readonly patientSearch: HealthPatientSearchService,
     private readonly appointments: HealthAppointmentService,
+    private readonly attendance: HealthAttendanceService,
     @InjectRepository(ProfessionalCalendarConnection)
     private readonly connections: Repository<ProfessionalCalendarConnection>,
   ) {}
@@ -282,7 +284,27 @@ export class HealthCalendarController {
   @Delete('appointments/:appointmentId')
   @UseGuards(PartnerJwtAuthGuard)
   cancelAppointment(@Req() req: PartnerRequest, @Param('appointmentId') appointmentId: string) {
-    return this.appointments.cancelAppointment(req.user.platformUserId, appointmentId);
+    // Consulta paga: estorna ao paciente antes de cancelar (serviço não será executado).
+    return this.attendance.cancelByProfessional(
+      req.user.platformUserId,
+      req.user.unitIds,
+      appointmentId,
+    );
+  }
+
+  /** Atendimento atual: leitura do QR do paciente dentro da janela de check-in. */
+  @Post('appointments/:appointmentId/check-in')
+  @UseGuards(PartnerJwtAuthGuard)
+  checkInAppointment(
+    @Req() req: PartnerRequest,
+    @Param('appointmentId') appointmentId: string,
+    @Body() body: { code?: string },
+  ) {
+    return this.attendance.confirmByProfessional(
+      req.user.unitIds,
+      appointmentId,
+      body?.code ?? '',
+    );
   }
 
   private healthPartnerPortalUrl(): string {

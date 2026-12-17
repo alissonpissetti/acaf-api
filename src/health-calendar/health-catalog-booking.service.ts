@@ -212,6 +212,7 @@ export class HealthCatalogBookingService {
         professionalName: offering.displayName,
         specialty,
         connectOneTimePaymentId: paymentId,
+        requireAttendance: true,
       });
     });
     // Datas de compensação (Asaas) → saldo de saque do profissional/unidade.

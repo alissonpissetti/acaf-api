@@ -58,6 +58,7 @@ import {
   verticalForUnit,
 } from './movly-vertical';
 import { GoogleCalendarSyncService } from '../health-calendar/google-calendar-sync.service';
+import { HealthAttendanceService } from '../health-calendar/health-attendance.service';
 import { assertUnitAccess, filterStoreByUnitIds } from './partnerAccess';
 import {
   formatOpenHoursSummary,
@@ -118,6 +119,7 @@ import {
   type SetDefaultConnectPaymentMethodInput,
 } from '../asaas/connect-payment-method.service';
 import { getPartnerClientDetail, listPartnerClients } from './partnerClients';
+import { statementPayoutsFromStore } from './payoutReleases';
 import { ConnectOneTimeCheckoutService } from './connect-one-time-checkout.service';
 
 function scopeFromQuery(scope?: string): UnitScope {
@@ -154,6 +156,8 @@ export class PartnerService {
     private readonly googleCalendarSync: GoogleCalendarSyncService,
     private readonly healthConsultationSaleBackfill: HealthConsultationSaleBackfillService,
     private readonly payoutReleases: PayoutReleaseService,
+    @Inject(forwardRef(() => HealthAttendanceService))
+    private readonly healthAttendance: HealthAttendanceService,
   ) {}
 
   /** Saldo de saque (vendas compensadas no Asaas − saques) e vendas a liberar. */
@@ -294,6 +298,8 @@ export class PartnerService {
       this.admin.ensureUnitHeroPhotos(scopedIds);
     }
     const store = scopedStore(unitIds, vertical);
+    // Extrato do portal: só vendas com data de liberação ou previsão de recebimento.
+    const statement = statementPayoutsFromStore(store);
     return {
       ...portalFeeFieldsFromStore(store),
       networkId: store.networkId,
@@ -301,8 +307,8 @@ export class PartnerService {
       activeUnitId: store.activeUnitId,
       units: store.units.map(sanitizeUnitPhotosForApi),
       students: store.students,
-      payoutsByUnit: store.payoutsByUnit,
-      payoutHistoryByUnit: store.payoutHistoryByUnit,
+      payoutsByUnit: statement.payoutsByUnit,
+      payoutHistoryByUnit: statement.payoutHistoryByUnit,
       checkInLog: store.checkInLog,
     };
   }
@@ -475,6 +481,32 @@ export class PartnerService {
   ) {
     await this.ensureOperationalStoreReady();
     if (unitIds?.length) assertUnitAccess(unitId, unitIds);
+    // QR de consulta agendada (CONS-…): confirma o atendimento com a janela de check-in da agenda.
+    let consultation: Awaited<ReturnType<HealthAttendanceService['confirmByCodeAtUnit']>> = null;
+    try {
+      consultation = await this.healthAttendance.confirmByCodeAtUnit(unitId, code);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Código recusado.';
+      throw new BadRequestException({ ok: false, message });
+    }
+    if (consultation) {
+      const current = loadStore();
+      const filtered = unitIds?.length ? filterStoreByUnitIds(current, unitIds) : current;
+      return {
+        ok: true,
+        message: consultation.message,
+        entry: {
+          id: 'ci-cons-' + consultation.appointmentId,
+          unitId,
+          code: code.trim().toUpperCase(),
+          type: 'daily_pass' as const,
+          holderName: consultation.holderName,
+          validatedAt: new Date().toISOString(),
+          receptionNote: 'health_consultation_check_in',
+        },
+        portal: portalPayloadFromStore(filtered, true, scopeFromQuery(scope)),
+      };
+    }
     const store = loadStore();
     const result = validateCheckInCode(store, unitId, code);
     if (!result.ok) {
@@ -578,6 +610,9 @@ export class PartnerService {
         validWindowEnd,
         pricePaid,
         occurrenceDate,
+        ...(isHealthBookingCode && body.offerId!.slice('health-'.length).trim()
+          ? { appointmentId: body.offerId!.slice('health-'.length).trim() }
+          : {}),
       });
 
       if (!isHealthBookingCode) {

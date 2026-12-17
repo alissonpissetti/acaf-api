@@ -7,7 +7,13 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 
-export type HealthAppointmentStatus = 'confirmed' | 'cancelled' | 'checked_in';
+/**
+ * - confirmed: agendada (aguardando atendimento)
+ * - checked_in: atendimento confirmado pela leitura do QR na janela de check-in
+ * - no_show: janela de check-in encerrou sem confirmação; pagamento estornado ao paciente
+ * - cancelled: cancelada (paciente ou profissional)
+ */
+export type HealthAppointmentStatus = 'confirmed' | 'cancelled' | 'checked_in' | 'no_show';
 export type HealthAppointmentCreatedByRole = 'professional' | 'clinic_manager' | 'patient_app';
 
 @Entity('acaf_health_appointments')

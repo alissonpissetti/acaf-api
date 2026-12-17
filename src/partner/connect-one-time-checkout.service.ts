@@ -581,7 +581,8 @@ export class ConnectOneTimeCheckoutService {
   async refundHealthBookingPayment(
     userId: string,
     connectPaymentId: string,
-  ): Promise<{ ok: true } | { ok: false; message: string }> {
+    options?: { description?: string },
+  ): Promise<{ ok: true; alreadyRefunded?: boolean } | { ok: false; message: string }> {
     const trimmedUser = userId.trim();
     const id = connectPaymentId.trim();
     if (!id) {
@@ -601,7 +602,7 @@ export class ConnectOneTimeCheckoutService {
       return { ok: false, message: 'Pagamento não encontrado para estorno.' };
     }
     if (row.status === 'refunded') {
-      return { ok: true };
+      return { ok: true, alreadyRefunded: true };
     }
     if (row.status !== 'consumed' && row.status !== 'paid') {
       return {
@@ -618,7 +619,7 @@ export class ConnectOneTimeCheckoutService {
     }
     try {
       await this.asaas.refundPayment(asaasId, {
-        description: 'Cancelamento de consulta Movly Saúde',
+        description: options?.description?.trim() || 'Cancelamento de consulta Movly Saúde',
       });
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);

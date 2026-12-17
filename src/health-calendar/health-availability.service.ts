@@ -22,6 +22,7 @@ import {
 } from './external-calendar-block.util';
 import { ExternalCalendarBlock } from './external-calendar-block.entity';
 import { HealthAppointment } from './health-appointment.entity';
+import { consultationCheckInWindow } from '../partner/consultationCheckInWindow';
 import { HealthCalendarUnitResolver } from './health-calendar-unit.util';
 import { GoogleCalendarSyncService } from './google-calendar-sync.service';
 import { IcalSubscriptionService } from './ical-subscription.service';
@@ -54,6 +55,11 @@ export type CalendarEventDto =
       patientName: string;
       specialty: string;
       status: string;
+      /** Consulta paga no app (estorno automático se não houver check-in). */
+      paid?: boolean;
+      /** Janela de leitura do QR (1 h antes do início até 1 h após o fim). */
+      checkInOpensAt?: string;
+      checkInClosesAt?: string;
     }
   | {
       kind: 'external_busy';
@@ -106,15 +112,17 @@ export class HealthAvailabilityService {
 
     const { fromDate, toDate } = brazilDateRangeBounds(from, to);
 
+    // no_show entra só para a agenda mostrar "não realizada · estornada"; não ocupa vaga.
     const appts = await this.appointments.find({
       where: {
         unitId,
-        status: In(['confirmed', 'checked_in']),
+        status: In(['confirmed', 'checked_in', 'no_show']),
         startAt: LessThan(toDate),
         endAt: MoreThan(fromDate),
       },
       order: { startAt: 'ASC' },
     });
+    const occupyingAppts = appts.filter((a) => a.status !== 'no_show');
 
     const external =
       professionalUserIds.length > 0
@@ -130,7 +138,7 @@ export class HealthAvailabilityService {
     const events: CalendarEventDto[] = [];
 
     for (const occ of occurrences) {
-      const booked = this.countOverlappingAppointments(appts, occ);
+      const booked = this.countOverlappingAppointments(occupyingAppts, occ);
       events.push({
         kind: 'slot',
         occurrenceDate: occ.occurrenceDate,
@@ -151,6 +159,9 @@ export class HealthAvailabilityService {
         patientName: a.patientName,
         specialty: a.specialty,
         status: a.status,
+        paid: Boolean(a.connectOneTimePaymentId?.trim()),
+        checkInOpensAt: consultationCheckInWindow(a.startAt, a.endAt).opensAt.toISOString(),
+        checkInClosesAt: consultationCheckInWindow(a.startAt, a.endAt).closesAt.toISOString(),
       });
     }
 

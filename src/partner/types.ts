@@ -12,6 +12,7 @@ import { createEmptyStore } from './store-normalize';
 import type { DayOfWeek, UnitWeeklySchedule } from './weeklySchedule';
 import { sanitizeUnitPhotosForApi } from './photoUrls';
 import type { AdminManualAssociateSource, AssociateImportSource } from './associate-meta';
+import { statementPayoutsFromStore } from './payoutReleases';
 
 /** Uma linha do histórico diário de vidas pagantes (associados) para faixas de repasse. */
 export type AssociateRepasseDailySnapshot = {
@@ -257,6 +258,8 @@ export type IssuedCheckInCode = {
   validWindowEnd?: string;
   pricePaid?: number;
   occurrenceDate?: string;
+  /** Consulta saúde: agendamento (acaf_health_appointments.id) que este QR confirma. */
+  appointmentId?: string;
 };
 
 export type CheckInLogEntry = {
@@ -349,6 +352,11 @@ export type PayoutReleaseEntry = {
   reversedAt?: string;
   /** Já descontada do total do mês em aberto após estorno. */
   removedFromPayoutTotals?: boolean;
+  /**
+   * Consulta saúde paga no app: `pending` até o profissional confirmar o atendimento (QR).
+   * Enquanto pendente não entra no saldo de saque, mesmo compensada. Sem o campo = venda legada.
+   */
+  attendance?: 'pending' | 'confirmed';
   lastAsaasSyncAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -637,8 +645,8 @@ export function portalPayloadFromStore(
   loggedIn: boolean,
   unitScope: UnitScope = 'single',
 ): PortalPayload {
-  const payoutsByUnit = store.payoutsByUnit;
-  const payoutHistoryByUnit = store.payoutHistoryByUnit ?? {};
+  // Extrato do portal: só vendas com data de liberação ou previsão de recebimento.
+  const { payoutsByUnit, payoutHistoryByUnit } = statementPayoutsFromStore(store);
 
   const feeFields = portalFeeFieldsFromStore(store);
 

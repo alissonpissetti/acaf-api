@@ -3,6 +3,12 @@ import { clampCheckInsThisMonth } from './studentLimits';
 import { formatDailyPassWindowMessage, isWithinDailyPassWindow } from './dailyPassPricing';
 import { markReservationCheckedIn } from './modalitySchedule';
 import {
+  brazilDateTime,
+  consultationCheckInBlockedMessage,
+  consultationCheckInPhase,
+  consultationCheckInWindow,
+} from './consultationCheckInWindow';
+import {
   distanceToUnitKm,
   getCheckInMaxRadiusKm,
   isWithinCheckInRadius,
@@ -224,6 +230,33 @@ export function validateCheckInCode(
     if (issued) {
       if (issued.unitId !== unitId) {
         return { ok: false, message: 'Diária emitida para outra unidade.' };
+      }
+      // Consulta saúde: vale na janela de check-in (1 h antes do início até 1 h após o fim).
+      const consultStart =
+        code.startsWith('CONS-') && issued.occurrenceDate && issued.validWindowStart
+          ? brazilDateTime(issued.occurrenceDate, issued.validWindowStart)
+          : null;
+      if (consultStart) {
+        const consultEnd =
+          (issued.validWindowEnd
+            ? brazilDateTime(issued.occurrenceDate!, issued.validWindowEnd)
+            : null) ?? consultStart;
+        const phase = consultationCheckInPhase(consultStart, consultEnd, now);
+        if (phase !== 'open') {
+          return {
+            ok: false,
+            message: consultationCheckInBlockedMessage(
+              phase,
+              consultationCheckInWindow(consultStart, consultEnd),
+            ),
+          };
+        }
+        return {
+          ok: true,
+          type: 'daily_pass',
+          holderName: issued.holderName,
+          message: `Consulta válida · ${issued.holderName}`,
+        };
       }
       if (new Date(issued.validUntil) < now) {
         return { ok: false, message: 'Diária expirada.' };
