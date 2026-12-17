@@ -926,6 +926,18 @@ export class UsersService implements OnModuleInit {
     return this.toSafeUserDetailed(user);
   }
 
+  /** Remove o arquivo do avatar no Nextcloud sem lançar erro (exclusão de conta). */
+  async deleteAvatarFileQuietly(userId: string, storedPath?: string | null): Promise<boolean> {
+    try {
+      await this.storage.deleteUserAvatarForUser(userId, storedPath);
+      return true;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.warn(`[users] Falha ao remover avatar do usuário ${userId} no storage: ${message}`);
+      return false;
+    }
+  }
+
   async getAccessContext(userId: string): Promise<UserAccessContext> {
     const user = await this.users.findOne({ where: { id: userId } });
     if (!user) {

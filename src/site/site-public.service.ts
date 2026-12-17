@@ -60,6 +60,10 @@ export class SitePublicService {
       throw new BadRequestException('E-mail inválido.');
     }
 
+    if (isAccountDeletionProfile(profile)) {
+      return this.submitAccountDeletionRequest({ name, email, phone, details: organization }, req);
+    }
+
     const type = mapProfileToLeadType(profile);
     const title = organization || name;
     const ownerUserIds = await this.resolveSiteLeadOwnerUserIds();
@@ -97,6 +101,47 @@ export class SitePublicService {
     };
   }
 
+  /**
+   * Solicitação de exclusão de conta pela web (sejamovly.com/bye-bye — exigência Google Play).
+   * Registrada no mesmo funil do site para a equipe atender em até 15 dias.
+   */
+  private async submitAccountDeletionRequest(
+    input: { name: string; email: string; phone: string; details: string },
+    req: Request,
+  ) {
+    const ownerUserIds = await this.resolveSiteLeadOwnerUserIds();
+    const ownerUserId = ownerUserIds[0]!;
+    const noteLines = [
+      'SOLICITAÇÃO DE EXCLUSÃO DE CONTA (LGPD art. 18) — prazo de atendimento: até 15 dias.',
+      'Confirmar a titularidade pelo e-mail informado antes de excluir. Exclusão = soft delete + anonimização (mesmo fluxo do app: POST /member/auth/me/delete-account).',
+      input.details ? `Observações do titular: ${input.details}` : null,
+      'Origem: sejamovly.com/bye-bye',
+      this.requestContextLine(req),
+    ].filter(Boolean);
+
+    const lead = await this.leads.create(
+      {
+        title: `Exclusão de conta · ${input.name}`.slice(0, 160),
+        type: null,
+        source: 'public_site',
+        email: input.email,
+        phone: input.phone || undefined,
+        contactName: input.name,
+        notes: noteLines.join('\n'),
+        ownerUserIds,
+        temperature: 'warm',
+      },
+      ownerUserId,
+    );
+    await this.leads.addInteraction(lead.id, ownerUserId, 'Pedido de exclusão de conta recebido pelo site (/bye-bye).');
+
+    return {
+      ok: true as const,
+      leadId: lead.id,
+      message: 'Recebemos sua solicitação de exclusão. Vamos confirmar pelo seu e-mail e concluir em até 15 dias.',
+    };
+  }
+
   private requestContextLine(req: Request) {
     const referer = req.headers.referer?.slice(0, 300);
     const ip = extractIp(req);
@@ -130,6 +175,14 @@ export class SitePublicService {
     }
     return [fallback.id];
   }
+}
+
+export function isAccountDeletionProfile(profile: string): boolean {
+  const normalized = profile
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+  return normalized.includes('exclusao de conta') || normalized.includes('excluir minha conta');
 }
 
 function mapProfileToLeadType(profile: string): CommercialLeadType | null {

@@ -78,7 +78,7 @@ export class MemberAuthService {
 
     const existing = await this.users.findByEmail(email);
     if (existing) {
-      if (userHasRole(existing, UserRole.MEMBER) && !existing.passwordHash) {
+      if (userHasRole(existing, UserRole.MEMBER) && !existing.passwordHash && !existing.deletedAt) {
         await this.users.resetPasswordById(existing.id, password);
         const activated = await this.users.findById(existing.id);
         if (activated) {
@@ -172,7 +172,7 @@ export class MemberAuthService {
     login: string,
   ): Promise<{ user: User | null; ineligibleHint?: string }> {
     const user = await this.users.findByLogin(login.trim());
-    if (!user?.active) {
+    if (!user?.active || user.deletedAt) {
       return { user: null };
     }
     if (userHasRole(user, UserRole.MEMBER)) {
@@ -401,7 +401,7 @@ export class MemberAuthService {
 
   async me(userId: string) {
     const user = await this.users.findById(userId);
-    if (!user?.active || !userHasRole(user, UserRole.MEMBER)) {
+    if (!user?.active || user.deletedAt || !userHasRole(user, UserRole.MEMBER)) {
       throw new UnauthorizedException('Sessão inválida.');
     }
 

@@ -285,6 +285,19 @@ export class AsaasClient {
     return this.get<AsaasPixQrCode>(`/payments/${encodeURIComponent(paymentId)}/pixQrCode`);
   }
 
+  /**
+   * Cancela (remove) a assinatura recorrente no Asaas. Retorna false se já estava removida/inativa.
+   */
+  async deleteSubscription(subscriptionId: string): Promise<boolean> {
+    const id = subscriptionId?.trim();
+    if (!id) return false;
+    const current = await this.getSubscription(id);
+    const state = current as unknown as { deleted?: boolean; status?: string };
+    if (state.deleted === true || state.status === 'INACTIVE') return false;
+    await this.request<unknown>('DELETE', `${this.baseUrl}/subscriptions/${encodeURIComponent(id)}`);
+    return true;
+  }
+
   async deletePayment(paymentId: string): Promise<void> {
     const id = paymentId?.trim();
     if (!id) return;

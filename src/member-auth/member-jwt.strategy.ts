@@ -30,7 +30,7 @@ export class MemberJwtStrategy extends PassportStrategy(Strategy, 'member-jwt') 
     }
 
     const user = await this.users.findById(payload.sub);
-    if (!user?.active || !userHasRole(user, UserRole.MEMBER)) {
+    if (!user?.active || user.deletedAt || !userHasRole(user, UserRole.MEMBER)) {
       throw new UnauthorizedException('Sessão inválida.');
     }
 

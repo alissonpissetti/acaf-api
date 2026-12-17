@@ -13,6 +13,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
+import { MemberAccountDeletionService } from './member-account-deletion.service';
 import { MemberAuthService } from './member-auth.service';
 import { MemberJwtAuthGuard } from './member-jwt-auth.guard';
 
@@ -21,7 +22,10 @@ type MemberAuthRequest = Request & { user: { userId: string } };
 @ApiTags('App · Auth')
 @Controller('member/auth')
 export class MemberAuthController {
-  constructor(private readonly auth: MemberAuthService) {}
+  constructor(
+    private readonly auth: MemberAuthService,
+    private readonly accountDeletion: MemberAccountDeletionService,
+  ) {}
 
   @Post('signup')
   signup(
@@ -103,6 +107,17 @@ export class MemberAuthController {
       throw new BadRequestException('Envie a imagem do avatar.');
     }
     return this.auth.uploadAvatar(req.user.userId, file);
+  }
+
+  /**
+   * Exclusão da própria conta (Play Store / App Store 5.1.1(v) / LGPD): soft delete + anonimização
+   * imediata. Exige a senha atual (o app autentica membros por e-mail/CPF/celular + senha).
+   */
+  @Post('me/delete-account')
+  @UseGuards(MemberJwtAuthGuard)
+  @ApiBearerAuth('member-jwt')
+  deleteAccount(@Req() req: MemberAuthRequest, @Body() body: { password?: string }) {
+    return this.accountDeletion.deleteOwnAccount(req.user.userId, { password: body?.password });
   }
 
   @Delete('me/avatar')

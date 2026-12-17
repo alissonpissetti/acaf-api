@@ -50,6 +50,7 @@ import {
   getHealthFeePercentFromMemory,
 } from '../system-settings/system-settings.service';
 import { getDomain, loadStore, updateStore } from './store';
+import { pickPublicDomain } from './public-domain';
 import { createEmptyStore } from './store-normalize';
 import { PartnerStorePersistenceService } from './partner-store-persistence.service';
 import {
@@ -265,7 +266,7 @@ export class PartnerService {
         ? (domain.checkInGeo as Record<string, unknown>)
         : {};
     return {
-      ...domain,
+      ...pickPublicDomain(domain),
       healthFeePercent: getHealthFeePercentFromMemory(),
       modalityCatalog: await this.modalities.listActiveNames(catalog),
       checkInMaxRadiusKm: maxRadiusKm,
@@ -999,7 +1000,7 @@ export class PartnerService {
         ? (domain.checkInGeo as Record<string, unknown>)
         : {};
     domain.checkInGeo = { ...checkInGeo, maxRadiusKm };
-    return `${JSON.stringify(domain)}\n`;
+    return `${JSON.stringify(pickPublicDomain(domain))}\n`;
   }
 
   async getModalitySlots(unitId: string, unitIds?: string[]) {

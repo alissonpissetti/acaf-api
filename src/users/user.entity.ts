@@ -60,6 +60,13 @@ export class User {
   @Column({ name: 'avatar_color', type: 'varchar', length: 32, nullable: true })
   avatarColor: string | null;
 
+  /**
+   * Soft delete (LGPD): conta excluída pelo titular. Dados pessoais são anonimizados na hora;
+   * o registro é mantido para integridade de transações, check-ins e repasses.
+   */
+  @Column({ name: 'deleted_at', type: 'datetime', nullable: true })
+  deletedAt: Date | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt: Date;
 

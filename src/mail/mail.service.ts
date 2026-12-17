@@ -711,6 +711,42 @@ export class MailService implements OnModuleInit {
     });
   }
 
+  /** Confirmação de exclusão de conta (enviada ao e-mail original antes da anonimização). */
+  async sendMemberAccountDeletedConfirmation(input: {
+    to: string;
+    name?: string | null;
+  }): Promise<SendPartnerOnboardingInviteResult> {
+    const firstName = (input.name ?? '').trim().split(/\s+/)[0] || '';
+    const greeting = firstName ? `Olá, ${firstName}.` : 'Olá.';
+    const safeGreeting = greeting.replace(/[<>&"]/g, '');
+    const subject = 'Sua conta Movly foi excluída';
+    const text = [
+      greeting,
+      '',
+      'Confirmamos a exclusão da sua conta no app Movly.',
+      'Seus dados pessoais (nome, e-mail, CPF, telefone, senha, foto, notificações e cartões salvos) foram apagados ou anonimizados.',
+      'Eventual assinatura recorrente teve a renovação cancelada.',
+      'Registros de transações, pagamentos, check-ins e repasses são mantidos de forma anonimizada por até 5 anos, para cumprimento de obrigações fiscais e contábeis (art. 16 da LGPD).',
+      '',
+      'Se você não fez esta solicitação ou tem dúvidas sobre agendamentos ou diárias já pagos, escreva para tecnologia@sejamovly.com.',
+      '',
+      'Movly · A L M LTDA · CNPJ 68.679.868/0001-01',
+    ].join('\n');
+    const html = `<p>${safeGreeting}</p>
+<p>Confirmamos a exclusão da sua conta no app <strong>Movly</strong>.</p>
+<p>Seus dados pessoais (nome, e-mail, CPF, telefone, senha, foto, notificações e cartões salvos) foram apagados ou anonimizados. Eventual assinatura recorrente teve a renovação cancelada.</p>
+<p>Registros de transações, pagamentos, check-ins e repasses são mantidos de forma anonimizada por até 5 anos, para cumprimento de obrigações fiscais e contábeis (art. 16 da LGPD).</p>
+<p>Se você não fez esta solicitação ou tem dúvidas sobre agendamentos ou diárias já pagos, escreva para <a href="mailto:tecnologia@sejamovly.com">tecnologia@sejamovly.com</a>.</p>
+<p style="color:#666;font-size:12px">Movly · A L M LTDA · CNPJ 68.679.868/0001-01</p>`;
+    return this.dispatchPartnerMail({
+      to: input.to,
+      subject,
+      text,
+      html,
+      logLabel: 'Confirmação de exclusão de conta (app)',
+    });
+  }
+
   async sendCorporateManagerOnboardingInvite(input: {
     to: string;
     companyName: string;
