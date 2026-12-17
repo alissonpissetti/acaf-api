@@ -26,6 +26,16 @@ describe('partner-portal-invite-url', () => {
     );
   });
 
+  it('padrão de produção: saúde usa saude.sejamovly.com e fitness usa parceiro.sejamovly.com', () => {
+    const empty = configWith({});
+    const health = { id: 'n2', name: 'Clinic', movlyVertical: 'health' as const };
+    const fitness = { id: 'n1', name: 'Gym', movlyVertical: 'fitness' as const };
+    expect(buildPartnerInviteUrl(empty, 'tok', 'onboarding', health)).toBe(
+      'https://saude.sejamovly.com/onboarding/tok',
+    );
+    expect(partnerPortalBaseUrl(empty, fitness)).toBe('https://parceiro.sejamovly.com');
+  });
+
   it('base e path saúde', () => {
     const net = { id: 'n2', name: 'Clinic', movlyVertical: 'health' as const };
     expect(partnerPortalBaseUrl(cfg, net)).toBe('http://health.test');

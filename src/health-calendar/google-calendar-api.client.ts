@@ -27,7 +27,50 @@ export type GoogleCalendarEvent = {
   transparency?: 'opaque' | 'transparent';
   colorId?: string;
   extendedProperties?: { private?: Record<string, string> };
+  reminders?: GoogleEventReminders;
 };
+
+export type GoogleEventReminders = {
+  useDefault: boolean;
+  overrides?: { method: 'popup' | 'email'; minutes: number }[];
+};
+
+/** Presets aceitos no painel (minutos; 0 = sem lembrete). */
+export const GOOGLE_REMINDER_MINUTES_OPTIONS = [5, 10, 15, 30, 60, 1440] as const;
+export const GOOGLE_REMINDER_DEFAULT_MINUTES = 10;
+
+export function normalizeGoogleReminderMinutes(value: unknown): number {
+  const n = Number(value);
+  return (GOOGLE_REMINDER_MINUTES_OPTIONS as readonly number[]).includes(n)
+    ? n
+    : GOOGLE_REMINDER_DEFAULT_MINUTES;
+}
+
+/**
+ * Lembretes dos eventos criados pelo Movly. Desativado: `useDefault=false` e sem overrides
+ * (não herda os avisos padrão da agenda Google).
+ */
+export function buildGoogleEventReminders(settings?: {
+  googleRemindersEnabled?: boolean | null;
+  googleReminderMinutes?: number | null;
+}): GoogleEventReminders {
+  if (!settings?.googleRemindersEnabled) return { useDefault: false, overrides: [] };
+  return {
+    useDefault: false,
+    overrides: [
+      { method: 'popup', minutes: normalizeGoogleReminderMinutes(settings.googleReminderMinutes) },
+    ],
+  };
+}
+
+function reminderSignature(r?: GoogleEventReminders): string {
+  if (!r) return 'unset';
+  if (r.useDefault) return 'default';
+  return (r.overrides ?? [])
+    .map((o) => `${o.method}:${o.minutes}`)
+    .sort()
+    .join(',');
+}
 
 export function plainGoogleEventText(value: string | undefined): string | null {
   if (!value?.trim()) return null;
@@ -139,7 +182,9 @@ export function movlySlotEventMatches(
   return (
     (existing.summary?.trim() ?? '') === (desired.summary?.trim() ?? '') &&
     (existing.start?.dateTime ?? '') === (desired.start?.dateTime ?? '') &&
-    (existing.end?.dateTime ?? '') === (desired.end?.dateTime ?? '')
+    (existing.end?.dateTime ?? '') === (desired.end?.dateTime ?? '') &&
+    (!desired.reminders ||
+      reminderSignature(existing.reminders) === reminderSignature(desired.reminders))
   );
 }
 
@@ -379,11 +424,13 @@ export function buildMovlyGoogleEvent(input: {
   endAt: Date;
   appointmentId: string;
   unitId: string;
+  reminders?: GoogleEventReminders;
 }): GoogleCalendarEvent {
   return {
     summary: input.summary,
     description: input.description,
     colorId: GOOGLE_EVENT_COLOR_APPOINTMENT,
+    reminders: input.reminders,
     start: { dateTime: toGoogleLocalDateTime(input.startAt), timeZone: SAO_PAULO_TZ },
     end: { dateTime: toGoogleLocalDateTime(input.endAt), timeZone: SAO_PAULO_TZ },
     extendedProperties: {
@@ -467,11 +514,13 @@ export function buildMovlySlotGoogleEvent(input: {
   endAt: Date;
   slotKey: string;
   unitId: string;
+  reminders?: GoogleEventReminders;
 }): GoogleCalendarEvent {
   return {
     summary: input.summary,
     description: input.description,
     colorId: GOOGLE_EVENT_COLOR_SLOT,
+    reminders: input.reminders,
     transparency: 'transparent',
     start: { dateTime: toGoogleLocalDateTime(input.startAt), timeZone: SAO_PAULO_TZ },
     end: { dateTime: toGoogleLocalDateTime(input.endAt), timeZone: SAO_PAULO_TZ },

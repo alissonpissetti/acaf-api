@@ -496,6 +496,7 @@ export class HealthAppointmentService {
     if (actorUserId === professionalUserId) return 'professional';
     const access = await this.healthAccess.resolveAccess(actorUserId);
     if (access.health.roles.isClinicManager) return 'clinic_manager';
+    if (access.health.roles.isClinicStaff) return 'clinic_staff';
     return 'professional';
   }
 

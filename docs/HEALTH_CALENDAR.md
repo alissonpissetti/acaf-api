@@ -88,3 +88,10 @@ Remove ou recria o evento `movlySlotKey` no Google na hora (conta primária).
 - `acaf_health_appointments`
 
 Com `DB_SYNC=false`, rode `scripts/sql/health-appointments-patient-contact.sql` (colunas `patient_user_id`, `patient_email`, `patient_cpf`). Sem isso, **nenhum** agendamento novo grava no banco.
+## Lembretes no Google Agenda
+
+Eventos criados pelo Movly (consultas e horários da grade) são enviados com `reminders` explícito:
+- Padrão (novas e antigas conexões): `useDefault=false`, `overrides=[]` (sem pop-up/e-mail).
+- Opt-in: `overrides=[{method:'popup', minutes}]` com minutes em 5/10/15/30/60/1440.
+- Config por conexão: colunas `google_reminders_enabled` / `google_reminder_minutes`; `PATCH /partner/health/calendar/connections/:id/google-reminders` `{ enabled, minutesBefore }` (reaplica com sync + pushSlots em background).
+- SQL manual (DB_SYNC=false): `scripts/sql/health-calendar-google-reminders.sql`.

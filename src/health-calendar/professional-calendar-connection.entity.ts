@@ -62,6 +62,14 @@ export class ProfessionalCalendarConnection {
   @Column({ name: 'show_event_titles', type: 'boolean', default: false })
   showEventTitles: boolean;
 
+  /** Lembretes (popup) nos eventos Movly no Google. Padrão: desligado. */
+  @Column({ name: 'google_reminders_enabled', type: 'boolean', default: false })
+  googleRemindersEnabled: boolean;
+
+  /** Antecedência do lembrete, em minutos (5, 10, 15, 30, 60, 1440). */
+  @Column({ name: 'google_reminder_minutes', type: 'int', default: 10 })
+  googleReminderMinutes: number;
+
   @CreateDateColumn({ name: 'created_at', type: 'datetime' })
   createdAt: Date;
 

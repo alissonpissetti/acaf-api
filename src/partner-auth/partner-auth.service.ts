@@ -41,7 +41,9 @@ export class PartnerAuthService {
     if (!user?.active) return null;
     const access = await this.healthAccess.resolveAccess(user.id);
     const hasRole =
-      access.health.roles.isProfessional || access.health.roles.isClinicManager;
+      access.health.roles.isProfessional ||
+      access.health.roles.isClinicManager ||
+      access.health.roles.isClinicStaff;
     if (!access.unitIds.length && !hasRole) return null;
     return user;
   }
@@ -49,7 +51,9 @@ export class PartnerAuthService {
   private async assertPortalAccess(userId: string) {
     const access = await this.healthAccess.resolveAccess(userId);
     const hasHealthRole =
-      access.health.roles.isProfessional || access.health.roles.isClinicManager;
+      access.health.roles.isProfessional ||
+      access.health.roles.isClinicManager ||
+      access.health.roles.isClinicStaff;
     if (!access.unitIds.length && !hasHealthRole) {
       throw new UnauthorizedException('Usuário sem acesso ao portal parceiro.');
     }
@@ -100,6 +104,7 @@ export class PartnerAuthService {
       const eligible =
         access.unitIds.length > 0 ||
         access.health.roles.isClinicManager ||
+        access.health.roles.isClinicStaff ||
         access.health.roles.isProfessional;
       if (eligible) {
         const otpPurpose =

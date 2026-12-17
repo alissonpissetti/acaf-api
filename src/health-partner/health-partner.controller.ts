@@ -130,6 +130,16 @@ export class HealthPartnerPortalController {
     return this.health.clinicListProfessionals(req.user.platformUserId, networkId);
   }
 
+  /** Gestor ou secretária: status do Google Agenda de cada profissional vinculado. */
+  @Get('clinic/:networkId/professionals/calendar-status')
+  @UseGuards(PartnerJwtAuthGuard)
+  clinicProfessionalsCalendarStatus(
+    @Req() req: PartnerRequest,
+    @Param('networkId') networkId: string,
+  ) {
+    return this.health.clinicProfessionalsCalendarStatus(req.user.platformUserId, networkId);
+  }
+
   @Post('clinic/:networkId/onboarding/register-self')
   @UseGuards(PartnerJwtAuthGuard)
   registerSelfAsProfessional(
@@ -223,6 +233,35 @@ export class HealthPartnerAdminController {
   @Get('professionals/lookup')
   lookupProfessionalEmail(@Query('email') email?: string) {
     return this.health.adminLookupProfessionalEmail(email ?? '');
+  }
+
+  @Get('networks/:networkId/managers')
+  listClinicManagers(@Param('networkId') networkId: string) {
+    return this.health.adminListClinicManagers(networkId);
+  }
+
+  @Delete('networks/:networkId/managers/:userId')
+  removeClinicManager(@Param('networkId') networkId: string, @Param('userId') userId: string) {
+    return this.health.adminRemoveClinicManager(networkId, userId);
+  }
+
+  @Get('networks/:networkId/staff')
+  listClinicStaff(@Param('networkId') networkId: string) {
+    return this.health.adminListClinicStaff(networkId);
+  }
+
+  @Post('networks/:networkId/staff')
+  createClinicStaff(
+    @Req() req: AuthedRequest,
+    @Param('networkId') networkId: string,
+    @Body() body: { email?: string },
+  ) {
+    return this.health.adminCreateClinicStaff(networkId, req.user.userId, body ?? {});
+  }
+
+  @Delete('networks/:networkId/staff/:userId')
+  removeClinicStaff(@Param('networkId') networkId: string, @Param('userId') userId: string) {
+    return this.health.adminRemoveClinicStaff(networkId, userId);
   }
 
   @Get('networks/:networkId/professionals')

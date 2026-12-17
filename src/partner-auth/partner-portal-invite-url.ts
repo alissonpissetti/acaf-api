@@ -3,7 +3,7 @@ import type { AdminNetwork } from '../partner/types';
 import { networkMovlyVertical } from '../partner/movly-vertical';
 
 const FITNESS_PORTAL_PRODUCTION = 'https://parceiro.sejamovly.com';
-const HEALTH_PORTAL_PRODUCTION = 'https://parceiro-saude.sejamovly.com';
+const HEALTH_PORTAL_PRODUCTION = 'https://saude.sejamovly.com';
 
 import type { PartnerInviteKind } from './partner-invite-kind';
 

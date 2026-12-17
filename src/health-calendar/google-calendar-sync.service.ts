@@ -14,6 +14,7 @@ import { loadStore } from '../partner/store';
 import type { ModalitySlotOverride } from '../partner/types';
 import { UnitScheduleService } from '../partner/unit-schedule.service';
 import {
+  buildGoogleEventReminders,
   buildMovlyGoogleEvent,
   buildMovlySlotGoogleEvent,
   deleteGoogleEvent,
@@ -532,7 +533,7 @@ export class GoogleCalendarSyncService {
     await this.blocks.save(block);
   }
 
-  appointmentGooglePayload(row: HealthAppointment) {
+  appointmentGooglePayload(row: HealthAppointment, conn?: ProfessionalCalendarConnection) {
     const description = [
       row.specialty?.trim() ? `Especialidade: ${row.specialty.trim()}` : null,
       row.patientPhone?.trim() ? `Tel.: ${row.patientPhone.trim()}` : null,
@@ -549,6 +550,7 @@ export class GoogleCalendarSyncService {
       endAt: row.endAt,
       appointmentId: row.id,
       unitId: row.unitId,
+      reminders: buildGoogleEventReminders(conn),
     });
   }
 
@@ -567,7 +569,7 @@ export class GoogleCalendarSyncService {
     const budget = opts?.budget;
     if (budget && !budget.canWrite()) return false;
     const calendarId = conn.googleCalendarId ?? 'primary';
-    const event = this.appointmentGooglePayload(row);
+    const event = this.appointmentGooglePayload(row, conn);
 
     try {
       await this.removeGoogleSlotForAppointment(accessToken, calendarId, row);
@@ -1038,7 +1040,7 @@ export class GoogleCalendarSyncService {
       slotTemplateId: occ.slotTemplateId ?? occ.overrideId ?? 'adhoc',
     };
 
-    const payload = this.slotGooglePayload(unitId, unitName, occ);
+    const payload = this.slotGooglePayload(unitId, unitName, occ, conn);
     const slotKey = this.movlyGoogleSlotKey(unitId, occ.occurrenceKey);
     let keepId: string | null = null;
 
@@ -1209,6 +1211,7 @@ export class GoogleCalendarSyncService {
             google.pullCtx,
           );
           await this.refreshMovlySlotEventOnGoogle(
+            conn,
             google.accessToken,
             google.calendarId,
             parsed.unitId,
@@ -1259,6 +1262,7 @@ export class GoogleCalendarSyncService {
             google.pullCtx,
           );
           await this.refreshMovlySlotEventOnGoogle(
+            conn,
             google.accessToken,
             google.calendarId,
             parsed.unitId,
@@ -1432,6 +1436,7 @@ export class GoogleCalendarSyncService {
 
   /** Atualiza `movlySlotKey` e horários no evento canônico após import (evita registro fantasma). */
   private async refreshMovlySlotEventOnGoogle(
+    conn: ProfessionalCalendarConnection,
     accessToken: string,
     calendarId: string,
     unitId: string,
@@ -1460,7 +1465,7 @@ export class GoogleCalendarSyncService {
       instructorName: template.instructorName,
       capacity: template.capacity ?? 1,
     };
-    const payload = this.slotGooglePayload(unitId, unitName, occ);
+    const payload = this.slotGooglePayload(unitId, unitName, occ, conn);
     try {
       const existing = await getGoogleEvent(accessToken, calendarId, eventId);
       if (existing && movlySlotEventMatches(existing, payload)) return;
@@ -1480,6 +1485,7 @@ export class GoogleCalendarSyncService {
     unitId: string,
     unitName: string,
     occ: ModalityOccurrence,
+    conn?: ProfessionalCalendarConnection,
   ): GoogleCalendarEvent {
     const startAt = new Date(`${occ.occurrenceDate}T${occ.startTime}:00.000-03:00`);
     const endAt = new Date(`${occ.occurrenceDate}T${occ.endTime}:00.000-03:00`);
@@ -1499,6 +1505,7 @@ export class GoogleCalendarSyncService {
       endAt,
       slotKey: this.movlyGoogleSlotKey(unitId, occ.occurrenceKey),
       unitId,
+      reminders: buildGoogleEventReminders(conn),
     });
   }
 

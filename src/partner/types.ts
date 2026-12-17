@@ -447,6 +447,13 @@ export type AdminNetwork = {
   partnerTeamInviteToken?: string | null;
   partnerTeamInviteExpiresAt?: string | null;
   /**
+   * Convite do gestor da clínica (Saúde, admin): token em claro do último link gerado, para
+   * remontar o link na UI após recarregar (mesma regra dos convites Wellness acima).
+   * Não expor fora da API admin autenticada.
+   */
+  healthClinicManagerInviteToken?: string | null;
+  healthClinicManagerInviteExpiresAt?: string | null;
+  /**
    * Campo legado; CNPJ pertence à unidade (`acafAssociate.cnpj`), não à rede.
    * Mantido opcional para dados antigos — novas importações ACAF não preenchem.
    */

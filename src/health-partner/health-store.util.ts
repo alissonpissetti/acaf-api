@@ -126,6 +126,31 @@ export function patchUnitInStore(unitId: string, patch: Partial<import('../partn
   });
 }
 
+/**
+ * Alinha o nome das unidades "de profissional" (solo ou vínculo com clínica) ao nome profissional.
+ * Retorna true se algo foi alterado. Só grava no store quando há divergência.
+ */
+export function syncProfessionalUnitNames(unitIds: string[], displayName: string): boolean {
+  const name = displayName.trim();
+  const ids = new Set(unitIds.filter(Boolean));
+  if (!name || ids.size === 0) return false;
+  const stale = loadStore().units.some((u) => ids.has(u.id) && u.unitName !== name);
+  if (!stale) return false;
+  updateStore((s) => {
+    s.units = s.units.map((u) => {
+      if (!ids.has(u.id) || u.unitName === name) return u;
+      // Só reescreve a descrição se ainda for a padrão gerada na criação (não sobrescreve texto editado).
+      const wasDefaultDescription = u.description === `${u.unitName} · movly.saúde`;
+      return {
+        ...u,
+        unitName: name,
+        ...(wasDefaultDescription ? { description: `${name} · movly.saúde` } : {}),
+      };
+    });
+  });
+  return true;
+}
+
 export function readStore(): ApiStore {
   return loadStore();
 }

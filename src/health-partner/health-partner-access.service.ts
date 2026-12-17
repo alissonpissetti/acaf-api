@@ -4,7 +4,11 @@ import { In, Repository } from 'typeorm';
 import { loadStore } from '../partner/store';
 import { networkMovlyVertical } from '../partner/movly-vertical';
 import { PartnerAccessService } from '../platform-users/partner-access.service';
-import { ClinicManagerAccess } from './clinic-manager-access.entity';
+import {
+  CLINIC_ACCESS_ROLE_MANAGER,
+  CLINIC_ACCESS_ROLE_SECRETARY,
+  ClinicManagerAccess,
+} from './clinic-manager-access.entity';
 import { ClinicProfessionalLink } from './clinic-professional-link.entity';
 import { HealthProfessional } from './health-professional.entity';
 import type { ResolvedHealthPartnerAccess } from './health-partner.types';
@@ -27,7 +31,16 @@ export class HealthPartnerAccessService {
 
   async listManagerNetworkIds(userId: string): Promise<string[]> {
     const rows = await this.clinicManagers.find({
-      where: { userId },
+      where: { userId, role: CLINIC_ACCESS_ROLE_MANAGER },
+      select: ['networkId'],
+    });
+    return rows.map((r) => r.networkId);
+  }
+
+  /** Clínicas onde o usuário é secretária / equipe administrativa. */
+  async listStaffNetworkIds(userId: string): Promise<string[]> {
+    const rows = await this.clinicManagers.find({
+      where: { userId, role: CLINIC_ACCESS_ROLE_SECRETARY },
       select: ['networkId'],
     });
     return rows.map((r) => r.networkId);
@@ -54,11 +67,13 @@ export class HealthPartnerAccessService {
   }
 
   async resolveAccess(userId: string): Promise<ResolvedHealthPartnerAccess> {
-    const [unitIdsFromTable, professional, clinicManagerNetworkIds] = await Promise.all([
-      this.unitAccess.listUnitIdsForUser(userId),
-      this.findProfessionalByUserId(userId),
-      this.listManagerNetworkIds(userId),
-    ]);
+    const [unitIdsFromTable, professional, clinicManagerNetworkIds, clinicStaffNetworkIds] =
+      await Promise.all([
+        this.unitAccess.listUnitIdsForUser(userId),
+        this.findProfessionalByUserId(userId),
+        this.listManagerNetworkIds(userId),
+        this.listStaffNetworkIds(userId),
+      ]);
 
     const activeLinks = professional
       ? await this.listActiveLinksForProfessional(professional.id)
@@ -76,20 +91,31 @@ export class HealthPartnerAccessService {
       unitIdSet.add(professional.soloUnitId);
     }
 
-    const managerUnitIds = this.unitIdsForClinicManagerNetworks(clinicManagerNetworkIds);
+    // Secretária enxerga as mesmas unidades (agendas) da clínica que o gestor.
+    const managerUnitIds = this.unitIdsForClinicManagerNetworks([
+      ...clinicManagerNetworkIds,
+      ...clinicStaffNetworkIds,
+    ]);
     for (const id of managerUnitIds) {
       unitIdSet.add(id);
     }
+
+    const isClinicManager = clinicManagerNetworkIds.length > 0;
+    const isClinicStaff = clinicStaffNetworkIds.length > 0;
 
     return {
       unitIds: [...unitIdSet],
       health: {
         professional,
         clinicManagerNetworkIds,
+        clinicStaffNetworkIds,
         activeLinks,
         roles: {
           isProfessional: Boolean(professional),
-          isClinicManager: clinicManagerNetworkIds.length > 0,
+          isClinicManager,
+          isClinicStaff,
+          isClinicStaffOnly:
+            isClinicStaff && !isClinicManager && !professional && unitIdsFromTable.length === 0,
         },
       },
     };
@@ -98,13 +124,22 @@ export class HealthPartnerAccessService {
   async hasAnyPartnerHealthAccess(userId: string): Promise<boolean> {
     const resolved = await this.resolveAccess(userId);
     if (resolved.unitIds.length > 0) return true;
-    if (resolved.health.roles.isProfessional || resolved.health.roles.isClinicManager) {
+    const { roles } = resolved.health;
+    if (roles.isProfessional || roles.isClinicManager || roles.isClinicStaff) {
       return true;
     }
     return false;
   }
 
   async isClinicManagerForNetwork(userId: string, networkId: string): Promise<boolean> {
+    const row = await this.clinicManagers.findOne({
+      where: { userId, networkId, role: CLINIC_ACCESS_ROLE_MANAGER },
+    });
+    return Boolean(row);
+  }
+
+  /** Gestor ou secretária da clínica (acesso à equipe/agendas, sem gestão da rede). */
+  async isClinicTeamForNetwork(userId: string, networkId: string): Promise<boolean> {
     const row = await this.clinicManagers.findOne({ where: { userId, networkId } });
     return Boolean(row);
   }

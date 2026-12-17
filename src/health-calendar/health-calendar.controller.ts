@@ -33,6 +33,7 @@ import { HealthPatientSearchService } from './health-patient-search.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ProfessionalCalendarConnection } from './professional-calendar-connection.entity';
+import { normalizeGoogleReminderMinutes } from './google-calendar-api.client';
 
 type PartnerRequest = Request & {
   user: { platformUserId: string; userId: string; unitIds: string[] };
@@ -83,6 +84,8 @@ export class HealthCalendarController {
           lastSyncedAt: r.lastSyncedAt?.toISOString() ?? null,
           lastError: r.lastError,
           showEventTitles: r.showEventTitles,
+          googleRemindersEnabled: r.googleRemindersEnabled ?? false,
+          googleReminderMinutes: r.googleReminderMinutes ?? 10,
           googleCalendarId: r.googleCalendarId,
           googleAccountEmail: r.googleAccountEmail,
           isPrimaryGoogle:
@@ -128,6 +131,35 @@ export class HealthCalendarController {
       provider: row.provider,
       status: row.status,
     }));
+  }
+
+  /** Lembretes dos eventos criados pelo Movly no Google Agenda (consultas e horários). */
+  @Patch('connections/:connectionId/google-reminders')
+  @UseGuards(PartnerJwtAuthGuard)
+  async updateGoogleReminders(
+    @Req() req: PartnerRequest,
+    @Param('connectionId') connectionId: string,
+    @Body() body: { enabled?: boolean; minutesBefore?: number },
+  ) {
+    const row = await this.connections.findOne({
+      where: { id: connectionId, userId: req.user.platformUserId, provider: 'google' },
+    });
+    if (!row || row.status === 'revoked') throw new NotFoundException('Conexão não encontrada.');
+    if (typeof body.enabled === 'boolean') row.googleRemindersEnabled = body.enabled;
+    if (body.minutesBefore !== undefined) {
+      row.googleReminderMinutes = normalizeGoogleReminderMinutes(body.minutesBefore);
+    }
+    await this.connections.save(row);
+    // Reaplica nos eventos já existentes (consultas e horários) sem bloquear a resposta.
+    void this.googleSync.syncGoogleConnectionForce(row.id, true).catch((e) => {
+      this.logger.warn(
+        `Reaplicar lembretes Google ${row.id}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    });
+    return {
+      googleRemindersEnabled: row.googleRemindersEnabled,
+      googleReminderMinutes: row.googleReminderMinutes,
+    };
   }
 
   @Post('connections/:connectionId/sync')

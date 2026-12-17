@@ -14,7 +14,11 @@ import {
  * - cancelled: cancelada (paciente ou profissional)
  */
 export type HealthAppointmentStatus = 'confirmed' | 'cancelled' | 'checked_in' | 'no_show';
-export type HealthAppointmentCreatedByRole = 'professional' | 'clinic_manager' | 'patient_app';
+export type HealthAppointmentCreatedByRole =
+  | 'professional'
+  | 'clinic_manager'
+  | 'clinic_staff'
+  | 'patient_app';
 
 @Entity('acaf_health_appointments')
 @Index(['unitId', 'startAt'])

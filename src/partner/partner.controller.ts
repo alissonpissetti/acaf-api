@@ -29,7 +29,11 @@ import type { CreateUnitInput } from './unitFactory';
 import { AdminService } from './admin.service';
 import { PartnerService } from './partner.service';
 import { AddressesService } from '../addresses/addresses.service';
-import { unitIdsForPartnerRequest, verticalQueryFromRequest } from './partner-request-units';
+import {
+  assertNotClinicStaffOnly,
+  unitIdsForPartnerRequest,
+  verticalQueryFromRequest,
+} from './partner-request-units';
 import { parseOptionalCatalogVerticalParam } from './movly-vertical';
 import { HealthAppointmentService } from '../health-calendar/health-appointment.service';
 
@@ -99,6 +103,7 @@ export class PartnerController {
       'Saldo de saque: vendas pagas no app já compensadas no Asaas (líquido após taxa) − saques; inclui valores a liberar.',
   })
   withdrawalBalance(@Query('scope') scope: string | undefined, @Req() req: PartnerRequest) {
+    assertNotClinicStaffOnly(req);
     return this.partner.getWithdrawalBalance(
       scope,
       unitIdsForPartnerRequest(req),
@@ -121,6 +126,7 @@ export class PartnerController {
     },
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     return this.partner.createWithdrawal(
       body ?? {},
       unitIdsForPartnerRequest(req),
@@ -142,6 +148,7 @@ export class PartnerController {
   @UseGuards(PartnerJwtAuthGuard)
   @ApiOperation({ summary: 'Dados da rede vinculada às unidades do parceiro' })
   getPartnerNetwork(@Req() req: PartnerRequest) {
+    assertNotClinicStaffOnly(req);
     return this.partner.getPartnerNetwork(unitIdsForPartnerRequest(req));
   }
 
@@ -152,6 +159,7 @@ export class PartnerController {
     @Body() body: { name?: string; social?: Record<string, string> },
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     return this.partner.patchPartnerNetwork(body ?? {}, unitIdsForPartnerRequest(req));
   }
 
@@ -167,6 +175,7 @@ export class PartnerController {
     @UploadedFile() file: Express.Multer.File,
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     if (!file) {
       throw new BadRequestException('Envie o arquivo da logo.');
     }
@@ -181,6 +190,7 @@ export class PartnerController {
     @Query('scope') scope: string | undefined,
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     return this.partner.patchUnit(unitId, patch, scope, unitIdsForPartnerRequest(req));
   }
 
@@ -196,6 +206,7 @@ export class PartnerController {
     @UploadedFile() file: Express.Multer.File,
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     if (!file) {
       throw new BadRequestException('Envie o arquivo da foto de capa.');
     }
@@ -215,6 +226,7 @@ export class PartnerController {
     @UploadedFiles() files: Express.Multer.File[],
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     if (!files?.length) {
       throw new BadRequestException('Envie ao menos uma foto para a galeria.');
     }
@@ -225,6 +237,7 @@ export class PartnerController {
   @Delete('units/:unitId/photos/hero')
   @UseGuards(PartnerJwtAuthGuard)
   removeUnitHeroPhoto(@Param('unitId') unitId: string, @Req() req: PartnerRequest) {
+    assertNotClinicStaffOnly(req);
     this.partner.assertPartnerUnitAccess(unitId, unitIdsForPartnerRequest(req));
     return this.admin.removeUnitHeroPhoto(unitId);
   }
@@ -236,6 +249,7 @@ export class PartnerController {
     @Body() body: { galleryIndex: number },
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     if (body.galleryIndex == null || Number.isNaN(Number(body.galleryIndex))) {
       throw new BadRequestException('Informe o índice da foto na galeria.');
     }
@@ -250,6 +264,7 @@ export class PartnerController {
     @Param('index') index: string,
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     const parsed = Number.parseInt(index, 10);
     if (Number.isNaN(parsed)) {
       throw new BadRequestException('Índice da foto inválido.');
@@ -271,6 +286,7 @@ export class PartnerController {
     @Query('scope') scope: string | undefined,
     @Req() req: PartnerRequest,
   ) {
+    assertNotClinicStaffOnly(req);
     return this.partner.createUnit(body, scope, unitIdsForPartnerRequest(req));
   }
 
@@ -639,6 +655,7 @@ export class PartnerController {
       'MVP cartão adiantado — recebíveis de assinatura vinculados às unidades do parceiro (flag CONNECT_FINANCE_PARTNER_ADVANCE_ENABLED)',
   })
   getConnectAdvanceFinancePreview(@Req() req: PartnerRequest) {
+    assertNotClinicStaffOnly(req);
     return this.partner.getConnectAdvanceFinancePreview(unitIdsForPartnerRequest(req));
   }
 

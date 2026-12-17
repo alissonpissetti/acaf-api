@@ -5,6 +5,7 @@ import { PartnerOnboardingInvite } from '../partner-auth/partner-onboarding-invi
 import { PartnerModule } from '../partner/partner.module';
 import { PlatformUsersModule } from '../platform-users/platform-users.module';
 import { UsersModule } from '../users/users.module';
+import { ProfessionalCalendarConnection } from '../health-calendar/professional-calendar-connection.entity';
 import { ClinicManagerAccess } from './clinic-manager-access.entity';
 import { ClinicProfessionalLink } from './clinic-professional-link.entity';
 import { HealthProfessional } from './health-professional.entity';
@@ -25,6 +26,7 @@ import { HealthPartnerService } from './health-partner.service';
       ClinicProfessionalLink,
       ClinicManagerAccess,
       PartnerOnboardingInvite,
+      ProfessionalCalendarConnection,
     ]),
     forwardRef(() => PartnerAuthModule),
     forwardRef(() => PartnerModule),

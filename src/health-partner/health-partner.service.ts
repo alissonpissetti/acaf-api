@@ -22,11 +22,18 @@ import { PartnerAccessService } from '../platform-users/partner-access.service';
 import { UserRole } from '../users/user.entity';
 import { isValidCpf, normalizeCpf } from '../users/person.utils';
 import { UsersService } from '../users/users.service';
-import { ClinicManagerAccess } from './clinic-manager-access.entity';
+import { ProfessionalCalendarConnection } from '../health-calendar/professional-calendar-connection.entity';
+import {
+  CLINIC_ACCESS_ROLE_MANAGER,
+  CLINIC_ACCESS_ROLE_SECRETARY,
+  ClinicManagerAccess,
+  type ClinicAccessRole,
+} from './clinic-manager-access.entity';
 import { ClinicProfessionalLink } from './clinic-professional-link.entity';
 import { HealthProfessional } from './health-professional.entity';
 import {
   HEALTH_INVITE_CLINIC_MANAGER,
+  HEALTH_INVITE_CLINIC_SECRETARY,
   HEALTH_INVITE_CLINIC_PROFESSIONAL,
   HEALTH_INVITE_PROFESSIONAL_SOLO,
   isHealthPartnerInviteKind,
@@ -43,8 +50,10 @@ import {
   createProfessionalUnitInStore,
   patchUnitInStore,
   readStore,
+  syncProfessionalUnitNames,
 } from './health-store.util';
 import { updateStore } from '../partner/store';
+import type { AdminNetwork } from '../partner/types';
 
 const TOKEN_BYTES = 24;
 const DEFAULT_TTL_DAYS = 14;
@@ -73,6 +82,8 @@ export class HealthPartnerService {
     private readonly clinicManagers: Repository<ClinicManagerAccess>,
     @InjectRepository(PartnerOnboardingInvite)
     private readonly invites: Repository<PartnerOnboardingInvite>,
+    @InjectRepository(ProfessionalCalendarConnection)
+    private readonly calendarConnections: Repository<ProfessionalCalendarConnection>,
     private readonly healthAccess: HealthPartnerAccessService,
     private readonly partnerAccess: PartnerAccessService,
     private readonly users: UsersService,
@@ -84,8 +95,25 @@ export class HealthPartnerService {
 
   async sessionForUser(userId: string) {
     const resolved = await this.healthAccess.resolveAccess(userId);
+    // Cura dados antigos: unidades do profissional (solo/vínculos) mantinham o nome de quando foram criadas.
+    const proForSync = resolved.health.professional;
+    if (proForSync?.displayName?.trim()) {
+      syncProfessionalUnitNames(
+        [
+          ...(proForSync.soloUnitId ? [proForSync.soloUnitId] : []),
+          ...resolved.health.activeLinks.map((l) => l.unitId),
+        ],
+        proForSync.displayName,
+      );
+    }
     const store = loadStore();
-    const managedClinics = resolved.health.clinicManagerNetworkIds.map((networkId) => {
+    const teamNetworkIds = [
+      ...new Set([
+        ...resolved.health.clinicManagerNetworkIds,
+        ...resolved.health.clinicStaffNetworkIds,
+      ]),
+    ];
+    const managedClinics = teamNetworkIds.map((networkId) => {
       const network = store.networks.find((n) => n.id === networkId);
       return {
         networkId,
@@ -140,17 +168,68 @@ export class HealthPartnerService {
     if (!network || networkMovlyVertical(network) !== 'health') {
       throw new BadRequestException('Rede saúde não encontrada.');
     }
-    return this.createInviteRow({
+    const invite = await this.createInviteRow({
       kind: HEALTH_INVITE_CLINIC_MANAGER,
       networkId: trimmed,
       createdByUserId,
     });
+    // Persiste o último link na rede (rotação: o novo substitui o exibido no admin), para que a
+    // tela de detalhe continue mostrando o link após recarregar — mesmo padrão do Wellness.
+    updateStore((store) => {
+      const target = store.networks.find((n) => n.id === trimmed);
+      if (!target) return;
+      target.healthClinicManagerInviteToken = invite.token;
+      target.healthClinicManagerInviteExpiresAt = invite.expiresAt;
+    });
+    return invite;
+  }
+
+  /**
+   * Link do convite de gestor da clínica salvo na rede (admin). Retorna null quando não há token
+   * salvo (links antigos guardavam só o hash) ou quando a linha do convite não existe mais.
+   */
+  async describePersistedClinicManagerInvite(network: AdminNetwork): Promise<{
+    inviteUrl: string;
+    expiresAt: string;
+    inviteKind: typeof HEALTH_INVITE_CLINIC_MANAGER;
+    used: boolean;
+    expired: boolean;
+  } | null> {
+    if (networkMovlyVertical(network) !== 'health') return null;
+    const token =
+      typeof network.healthClinicManagerInviteToken === 'string'
+        ? network.healthClinicManagerInviteToken.trim()
+        : '';
+    if (!token) return null;
+    const row = await this.invites.findOne({
+      where: {
+        tokenHash: sha256Hex(token),
+        networkId: network.id,
+        kind: HEALTH_INVITE_CLINIC_MANAGER,
+      },
+    });
+    if (!row) return null;
+    return {
+      inviteUrl: `${healthPortalBase(this.config, network.id)}/onboarding/${encodeURIComponent(token)}`,
+      expiresAt: row.expiresAt.toISOString(),
+      inviteKind: HEALTH_INVITE_CLINIC_MANAGER,
+      used: Boolean(row.usedAt),
+      expired: new Date() > row.expiresAt,
+    };
   }
 
   async assertClinicManager(userId: string, networkId: string) {
     const ok = await this.healthAccess.isClinicManagerForNetwork(userId, networkId);
     if (!ok) {
       throw new ForbiddenException('Apenas gestores da clínica podem executar esta ação.');
+    }
+  }
+
+  /** Gestor ou secretária — consultas de leitura/operação de agenda da clínica. */
+  async assertClinicTeam(userId: string, networkId: string) {
+    const ok = await this.healthAccess.isClinicTeamForNetwork(userId, networkId.trim());
+    if (!ok) {
+      throw new ForbiddenException('Apenas a equipe da clínica pode executar esta ação.');
     }
   }
 
@@ -199,6 +278,124 @@ export class HealthPartnerService {
       order: { createdAt: 'ASC' },
     });
     return this.mapClinicProfessionalRows(rows);
+  }
+
+  private async adminListClinicAccess(networkId: string, role: ClinicAccessRole) {
+    const network = await this.assertHealthClinicNetwork(networkId);
+    const rows = await this.clinicManagers.find({
+      where: { networkId: network.id, role },
+      order: { createdAt: 'ASC' },
+    });
+    return Promise.all(
+      rows.map(async (row) => {
+        const user = await this.users.findById(row.userId);
+        return {
+          id: row.id,
+          userId: row.userId,
+          role: row.role,
+          name: user?.name ?? null,
+          email: user?.email ?? null,
+          active: user ? Boolean(user.active) && !user.deletedAt : false,
+          linkedAt: row.createdAt,
+        };
+      }),
+    );
+  }
+
+  private async adminRemoveClinicAccess(networkId: string, userId: string, role: ClinicAccessRole) {
+    const network = await this.assertHealthClinicNetwork(networkId);
+    const row = await this.clinicManagers.findOne({
+      where: { networkId: network.id, userId: userId.trim(), role },
+    });
+    if (!row) {
+      throw new NotFoundException(
+        role === CLINIC_ACCESS_ROLE_SECRETARY
+          ? 'Secretária não está vinculada a esta clínica.'
+          : 'Gestor não está vinculado a esta clínica.',
+      );
+    }
+    await this.clinicManagers.delete({ id: row.id });
+    return { ok: true };
+  }
+
+  /** Gestores vinculados à clínica (acaf_clinic_manager_access, role=manager) — detalhe do parceiro Saúde no admin. */
+  async adminListClinicManagers(networkId: string) {
+    return this.adminListClinicAccess(networkId, CLINIC_ACCESS_ROLE_MANAGER);
+  }
+
+  /**
+   * Remove o vínculo de gestor (acaf_clinic_manager_access) entre usuário e clínica.
+   * Não exclui o usuário da plataforma nem outros acessos (profissional, unidades).
+   */
+  async adminRemoveClinicManager(networkId: string, userId: string) {
+    return this.adminRemoveClinicAccess(networkId, userId, CLINIC_ACCESS_ROLE_MANAGER);
+  }
+
+  /** Secretárias / equipe administrativa (acaf_clinic_manager_access, role=secretary). */
+  async adminListClinicStaff(networkId: string) {
+    return this.adminListClinicAccess(networkId, CLINIC_ACCESS_ROLE_SECRETARY);
+  }
+
+  async adminRemoveClinicStaff(networkId: string, userId: string) {
+    return this.adminRemoveClinicAccess(networkId, userId, CLINIC_ACCESS_ROLE_SECRETARY);
+  }
+
+  /**
+   * Adiciona secretária à clínica a partir do admin.
+   * - E-mail de conta já existente e ativa: vincula na hora (sem convite).
+   * - Caso contrário: gera convite (14 dias) para onboarding no portal movly.saúde.
+   * Quem já é gestor da clínica não é rebaixado (retorna conflito).
+   */
+  async adminCreateClinicStaff(
+    networkId: string,
+    createdByUserId: string | null,
+    body: { email?: string },
+  ) {
+    const network = await this.assertHealthClinicNetwork(networkId);
+    const email = body.email?.trim().toLowerCase() ?? '';
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      throw new BadRequestException('Informe um e-mail válido.');
+    }
+
+    if (email) {
+      const user = await this.users.findByEmail(email);
+      if (user && user.active && !user.deletedAt) {
+        const existing = await this.clinicManagers.findOne({
+          where: { networkId: network.id, userId: user.id },
+        });
+        if (existing?.role === CLINIC_ACCESS_ROLE_MANAGER) {
+          throw new ConflictException('Esta pessoa já é gestora desta clínica.');
+        }
+        if (!existing) {
+          await this.clinicManagers.save(
+            this.clinicManagers.create({
+              networkId: network.id,
+              userId: user.id,
+              role: CLINIC_ACCESS_ROLE_SECRETARY,
+            }),
+          );
+        }
+        return {
+          linkMode: 'immediate' as const,
+          alreadyLinked: Boolean(existing),
+          inviteUrl: null,
+          existingUserName: user.name,
+          userId: user.id,
+        };
+      }
+    }
+
+    const invite = await this.createInviteRow({
+      kind: HEALTH_INVITE_CLINIC_SECRETARY,
+      networkId: network.id,
+      createdByUserId,
+    });
+    return {
+      linkMode: 'invite' as const,
+      alreadyLinked: false as const,
+      existingUserName: null,
+      ...invite,
+    };
   }
 
   async adminListClinicProfessionals(networkId: string) {
@@ -471,8 +668,8 @@ export class HealthPartnerService {
 
   async clinicListProfessionals(userId: string, networkId: string) {
     await this.assertHealthClinicNetwork(networkId);
-    const isManager = await this.healthAccess.isClinicManagerForNetwork(userId, networkId);
-    if (!isManager) {
+    const isTeam = await this.healthAccess.isClinicTeamForNetwork(userId, networkId.trim());
+    if (!isTeam) {
       const pro = await this.healthAccess.findProfessionalByUserId(userId);
       if (!pro) {
         throw new ForbiddenException('Sem permissão para listar profissionais desta clínica.');
@@ -485,6 +682,63 @@ export class HealthPartnerService {
       }
     }
     return this.listClinicProfessionalsByNetwork(networkId);
+  }
+
+  /**
+   * Status das agendas (Google/iCal) dos profissionais vinculados à clínica.
+   * Gestor ou secretária da rede. Não expõe tokens nem e-mails de conta Google.
+   */
+  async clinicProfessionalsCalendarStatus(managerUserId: string, networkId: string) {
+    await this.assertHealthClinicNetwork(networkId);
+    await this.assertClinicTeam(managerUserId, networkId);
+    const trimmed = networkId.trim();
+    const linkRows = await this.links.find({
+      where: { networkId: trimmed, status: In(['active', 'pending']) },
+      order: { createdAt: 'ASC' },
+    });
+    const rows = await this.mapClinicProfessionalRows(linkRows);
+    const proIds = [...new Set(linkRows.map((l) => l.professionalId))];
+    const pros = proIds.length ? await this.professionals.find({ where: { id: In(proIds) } }) : [];
+    const userIdByProId = new Map(pros.map((p) => [p.id, p.userId ?? null]));
+    const userIds = [...new Set([...userIdByProId.values()].filter((u): u is string => Boolean(u)))];
+    const connections = userIds.length
+      ? await this.calendarConnections.find({
+          where: { userId: In(userIds) },
+          order: { createdAt: 'ASC' },
+        })
+      : [];
+    const byUser = new Map<string, ProfessionalCalendarConnection[]>();
+    for (const c of connections) {
+      const list = byUser.get(c.userId) ?? [];
+      list.push(c);
+      byUser.set(c.userId, list);
+    }
+    return {
+      items: rows.map((row) => {
+        const userId = userIdByProId.get(row.professionalId) ?? null;
+        const googleRows = userId
+          ? (byUser.get(userId) ?? []).filter((c) => c.provider === 'google' && c.status !== 'revoked')
+          : [];
+        const google =
+          googleRows.find((c) => c.status === 'active') ?? googleRows[0] ?? null;
+        let googleStatus: 'connected' | 'disconnected' | 'error' | 'no_login';
+        if (!userId) googleStatus = 'no_login';
+        else if (!google) googleStatus = 'disconnected';
+        else if (google.status === 'error') googleStatus = 'error';
+        else googleStatus = 'connected';
+        return {
+          linkId: row.linkId,
+          professionalId: row.professionalId,
+          userId,
+          displayName: row.displayName,
+          unitId: row.unitId,
+          linkStatus: row.status,
+          googleStatus,
+          googleLastSyncedAt: google?.lastSyncedAt?.toISOString() ?? null,
+          googleLastError: google?.status === 'error' ? (google.lastError ?? null) : null,
+        };
+      }),
+    };
   }
 
   private async patchClinicProfessionalLink(
@@ -504,6 +758,11 @@ export class HealthPartnerService {
       link.status = 'removed';
       link.removedAt = new Date();
       patchUnitInStore(link.unitId, { dailyPassActive: false });
+      // Revoga o login do profissional na unidade da agenda para não deixar acesso órfão
+      // (que antes inflava "Equipe"/"Com acesso" da rede na listagem de Parceiros).
+      if (link.unitId) {
+        await this.partnerAccess.removeAccessForUnit(link.unitId);
+      }
     } else if (patch.status === 'active' && link.status !== 'removed') {
       link.status = 'active';
       link.removedAt = null;
@@ -567,7 +826,11 @@ export class HealthPartnerService {
       suggestedPartnerContactName: subtitle,
       suggestedPartnerContactEmail: null,
       healthInviteTarget:
-        row.kind === HEALTH_INVITE_CLINIC_MANAGER ? ('clinic_manager' as const) : ('clinic_professional' as const),
+        row.kind === HEALTH_INVITE_CLINIC_MANAGER
+          ? ('clinic_manager' as const)
+          : row.kind === HEALTH_INVITE_CLINIC_SECRETARY
+            ? ('clinic_secretary' as const)
+            : ('clinic_professional' as const),
       professionalDisplayName: subtitle,
     };
   }
@@ -670,7 +933,23 @@ export class HealthPartnerService {
       if (!networkId) throw new BadRequestException('Rede inválida.');
       const hasAccess = await this.clinicManagers.findOne({ where: { networkId, userId } });
       if (!hasAccess) {
-        await this.clinicManagers.save(this.clinicManagers.create({ networkId, userId }));
+        await this.clinicManagers.save(
+          this.clinicManagers.create({ networkId, userId, role: CLINIC_ACCESS_ROLE_MANAGER }),
+        );
+      }
+    } else if (inviteKind === HEALTH_INVITE_CLINIC_SECRETARY) {
+      const networkId = row.networkId.trim();
+      if (!networkId) throw new BadRequestException('Rede inválida.');
+      // Quem já tem acesso (ex.: gestor) mantém o papel atual — nunca rebaixa nem duplica.
+      const hasAccess = await this.clinicManagers.findOne({ where: { networkId, userId } });
+      if (!hasAccess) {
+        await this.clinicManagers.save(
+          this.clinicManagers.create({
+            networkId,
+            userId,
+            role: CLINIC_ACCESS_ROLE_SECRETARY,
+          }),
+        );
       }
     } else if (inviteKind === HEALTH_INVITE_CLINIC_PROFESSIONAL) {
       if (!row.professionalId || !row.linkId) {
@@ -690,6 +969,7 @@ export class HealthPartnerService {
       await this.professionals.save(pro);
       link.status = 'active';
       await this.links.save(link);
+      syncProfessionalUnitNames([link.unitId], pro.displayName);
       await this.partnerAccess.linkUserToUnit(link.unitId, userId);
     } else if (inviteKind === HEALTH_INVITE_PROFESSIONAL_SOLO) {
       const displayName = body.name.trim() || 'Profissional';
@@ -745,6 +1025,12 @@ export class HealthPartnerService {
       if (pro.soloUnitId) {
         patchUnitInStore(pro.soloUnitId, { unitName: name, description: `${name} · movly.saúde` });
       }
+      // Unidades de vínculo com clínica também exibem o nome do profissional.
+      const proLinks = await this.healthAccess.listActiveLinksForProfessional(pro.id);
+      syncProfessionalUnitNames(
+        proLinks.map((l) => l.unitId),
+        name,
+      );
       const store = loadStore();
       const network = pro.soloNetworkId
         ? store.networks.find((n) => n.id === pro.soloNetworkId)

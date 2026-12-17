@@ -1,3 +1,4 @@
+import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import { parseMovlyVerticalParam } from './movly-vertical';
 import { partnerAllowedUnitIds } from './partnerAccess';
@@ -22,4 +23,16 @@ export function unitIdsForPartnerRequest(req: PartnerRequest): string[] {
 
 export function verticalQueryFromRequest(req: PartnerRequest): MovlyVertical {
   return parseMovlyVerticalParam(verticalParamFromRequest(req));
+}
+/**
+ * Secretária (equipe administrativa) opera agenda e pacientes, mas não acessa financeiro
+ * nem altera dados cadastrais da rede/unidades. Gestor, profissional e demais parceiros passam.
+ */
+export function assertNotClinicStaffOnly(req: Request): void {
+  const user = (req as Request & {
+    user?: { health?: { roles?: { isClinicStaffOnly?: boolean } } };
+  }).user;
+  if (user?.health?.roles?.isClinicStaffOnly) {
+    throw new ForbiddenException('Seu perfil (secretária) não tem acesso a esta área.');
+  }
 }

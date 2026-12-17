@@ -38,6 +38,7 @@ import {
 } from '../system-settings/system-settings.service';
 import { EvolutionInstance } from '../evolution/evolution-instance.entity';
 import { ClinicProfessionalLink } from '../health-partner/clinic-professional-link.entity';
+import { ClinicManagerAccess } from '../health-partner/clinic-manager-access.entity';
 import { HealthProfessional } from '../health-partner/health-professional.entity';
 import { assertHealthUnitPatch, networkMovlyVertical, verticalForUnit } from './movly-vertical';
 import { getDomain, loadStore, saveDomain, updateStore, updateStoreIf } from './store';
@@ -207,6 +208,8 @@ export class AdminService {
     private readonly healthProfessionals: Repository<HealthProfessional>,
     @InjectRepository(ClinicProfessionalLink)
     private readonly clinicProfessionalLinks: Repository<ClinicProfessionalLink>,
+    @InjectRepository(ClinicManagerAccess)
+    private readonly clinicManagerAccess: Repository<ClinicManagerAccess>,
     private readonly systemSettings: SystemSettingsService,
     private readonly partnerOnboarding: PartnerOnboardingService,
     private readonly corporateManagerOnboarding: CorporateManagerOnboardingService,
@@ -621,6 +624,78 @@ export class AdminService {
     };
   }
 
+  /**
+   * Resumo das redes Saúde para a listagem de Parceiros:
+   * - professionalCount: vínculos clínica–profissional pendentes ou ativos (mesmo critério do KPI);
+   * - clinicManagerCount: gestores vinculados em acaf_clinic_manager_access;
+   * - activeProfessionalWithAccess: algum usuário parceiro vinculado a uma unidade da rede cuja agenda
+   *   não pertence a um profissional removido (inclui profissional autônomo na própria rede).
+   */
+  private async healthNetworkAccessStats(networkIds: string[]): Promise<
+    Map<
+      string,
+      {
+        professionalCount: number;
+        clinicManagerCount: number;
+        activeProfessionalWithAccess: boolean;
+      }
+    >
+  > {
+    const result = new Map<
+      string,
+      {
+        professionalCount: number;
+        clinicManagerCount: number;
+        activeProfessionalWithAccess: boolean;
+      }
+    >();
+    if (!networkIds.length) return result;
+    for (const id of networkIds) {
+      result.set(id, {
+        professionalCount: 0,
+        clinicManagerCount: 0,
+        activeProfessionalWithAccess: false,
+      });
+    }
+
+    const links = await this.clinicProfessionalLinks.find({
+      where: { networkId: In(networkIds) },
+    });
+    const removedUnitIds = new Set(
+      links.filter((l) => l.status === 'removed').map((l) => l.unitId),
+    );
+    for (const link of links) {
+      if (link.status !== 'pending' && link.status !== 'active') continue;
+      const stats = result.get(link.networkId);
+      if (stats) stats.professionalCount += 1;
+    }
+
+    // Acesso de profissional: usuário vinculado a uma unidade da rede, ignorando unidades de
+    // profissionais removidos (acessos órfãos anteriores à revogação na remoção).
+    const store = loadStore();
+    const healthIds = new Set(networkIds);
+    const candidateUnits = store.units.filter(
+      (unit) => healthIds.has(unit.networkId) && !removedUnitIds.has(unit.id),
+    );
+    const networksWithUnitAccess =
+      await this.partnerAccess.networkIdsWithPartnerAccessFromUnits(
+        candidateUnits.map((unit) => ({ id: unit.id, networkId: unit.networkId })),
+      );
+    for (const networkId of networksWithUnitAccess) {
+      const stats = result.get(networkId);
+      if (stats) stats.activeProfessionalWithAccess = true;
+    }
+
+    const managers = await this.clinicManagerAccess.find({
+      where: { networkId: In(networkIds), role: 'manager' },
+    });
+    for (const manager of managers) {
+      const stats = result.get(manager.networkId);
+      if (stats) stats.clinicManagerCount += 1;
+    }
+    return result;
+  }
+
   async listNetworks() {
     const store = loadStore();
     const owners = await this.commercialOwnerNamesByIds(
@@ -632,12 +707,32 @@ export class AdminService {
       store,
     );
 
+    const healthStats = await this.healthNetworkAccessStats(
+      store.networks
+        .filter((network) => networkMovlyVertical(network) === 'health')
+        .map((network) => network.id),
+    );
+
     return Promise.all(
       store.networks.map(async (network) => {
         const unitIds = this.networkUnitIds(store, network.id);
         const withCount = this.withUnitCount(network);
-        const partnerUserCount = await this.partnerAccess.countLinkedUsersForUnits(unitIds);
-        const hasPartnerUser = partnerUserCount > 0;
+        const isHealth = networkMovlyVertical(network) === 'health';
+        const health = isHealth
+          ? healthStats.get(network.id) ?? {
+              professionalCount: 0,
+              clinicManagerCount: 0,
+              activeProfessionalWithAccess: false,
+            }
+          : null;
+        // Saúde: "equipe" do portal = gestores da clínica; acessos de unidades de profissionais
+        // removidos não contam. Wellness mantém a contagem de usuários vinculados às unidades.
+        const partnerUserCount = health
+          ? health.clinicManagerCount
+          : await this.partnerAccess.countLinkedUsersForUnits(unitIds);
+        const hasPartnerUser = health
+          ? health.clinicManagerCount > 0 || health.activeProfessionalWithAccess
+          : partnerUserCount > 0;
         const invitePending = pendingInviteNetworkIds.has(network.id);
         const emailMeta = onboardingEmailMeta.get(network.id);
         const partnerInviteLinks = await this.partnerOnboarding.listPersistedInviteLinksForNetwork(network);
@@ -646,6 +741,12 @@ export class AdminService {
           primaryMemberCount: this.countPrimaryMembersForUnits(store, unitIds),
           partnerUserCount,
           hasPartnerUser,
+          ...(health
+            ? {
+                professionalCount: health.professionalCount,
+                clinicManagerCount: health.clinicManagerCount,
+              }
+            : {}),
           invitePending,
           commercialOwnerName: network.commercialOwnerUserId
             ? owners.get(network.commercialOwnerUserId) ?? null

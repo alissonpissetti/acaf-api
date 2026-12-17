@@ -110,6 +110,14 @@ export type PartnerPersistedInviteLinkMeta = {
   expired: boolean;
 };
 
+export type PartnerPersistedHealthInviteLinkMeta = {
+  inviteUrl: string;
+  expiresAt: string;
+  inviteKind: 'health_clinic_manager';
+  used: boolean;
+  expired: boolean;
+};
+
 export type PartnerOnboardingCnpjContactCorrection = {
   name: string;
   email: string;
@@ -222,12 +230,17 @@ export class PartnerOnboardingService {
   async listPersistedInviteLinksForNetwork(network: AdminNetwork): Promise<{
     onboarding: PartnerPersistedInviteLinkMeta | null;
     team: PartnerPersistedInviteLinkMeta | null;
+    clinicManager: PartnerPersistedHealthInviteLinkMeta | null;
   }> {
-    const [onboarding, team] = await Promise.all([
+    const isHealth = networkMovlyVertical(network) === 'health';
+    const [onboarding, team, clinicManager] = await Promise.all([
       this.describePersistedInviteLink(network, PARTNER_INVITE_KIND_ONBOARDING),
       this.describePersistedInviteLink(network, PARTNER_INVITE_KIND_TEAM),
+      isHealth
+        ? this.healthPartner.describePersistedClinicManagerInvite(network)
+        : Promise.resolve(null),
     ]);
-    return { onboarding, team };
+    return { onboarding, team, clinicManager };
   }
 
   /**

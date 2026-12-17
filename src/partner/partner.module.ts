@@ -37,6 +37,7 @@ import { AssociateStoreMigrationService } from '../associations/associate-store-
 import { AsaasModule } from '../asaas/asaas.module';
 import { FinanceModule } from '../finance/finance.module';
 import { ClinicProfessionalLink } from '../health-partner/clinic-professional-link.entity';
+import { ClinicManagerAccess } from '../health-partner/clinic-manager-access.entity';
 import { HealthProfessional } from '../health-partner/health-professional.entity';
 import { HealthAppointment } from '../health-calendar/health-appointment.entity';
 import { HealthCalendarModule } from '../health-calendar/health-calendar.module';
@@ -67,6 +68,7 @@ import { PayoutReleaseService } from './payout-release.service';
       CorporateTermsAcceptance,
       HealthProfessional,
       ClinicProfessionalLink,
+      ClinicManagerAccess,
       HealthAppointment,
     ]),
     AddressesModule,
